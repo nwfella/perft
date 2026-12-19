@@ -45,6 +45,16 @@ async function setSelect(api, id, value) {
 async function setFenBox(api, text) {
   await J(api, "const el=document.getElementById('fenBox'); el.focus(); el.value=" + JSON.stringify(text) + "; return true;");
 }
+/* Reload and wait for the app to be READY before reading anything: over a real
+   network the first paint can land after any fixed sleep the harness picked. */
+const READY_EXPR = "(() => { const h=window.PERFT, p=document.getElementById('perftPreset'); return !!(h && p && p.options.length >= 5 && document.querySelectorAll('#board .sq').length === 64); })()";
+async function reloadReady(api, wait = 500) {
+  await api.reload(wait);
+  return api.poll(READY_EXPR, 20000);
+}
+async function waitReady(api) {
+  return api.poll(READY_EXPR, 20000);
+}
 
 (async () => {
   console.log("== tier 2: real browser ==");
@@ -54,11 +64,12 @@ async function setFenBox(api, text) {
     eq("gate ran on the first launch attempt (no silent retry)", api.attempt, 1);
 
     /* start from a clean save: the live site may carry one across runs */
-    await J(api, "try{localStorage.removeItem('perft.v1');}catch(e){} return true;");
-    await api.reload(1400);
+    await J(api, "try{localStorage.removeItem('perft.v1');localStorage.removeItem('perft.theme');}catch(e){} return true;");
+    const ready1 = await reloadReady(api);
+    check("app boots and becomes ready after the reload", ready1 === true);
 
     /* ---------------- boot ---------------- */
-    const boot = await J(api, "const P=window.PERFT; if(!P) return {hook:false}; return {hook:true, state:P.state(), dom:P.dom(), title:document.title, presets:[...document.getElementById('perftPreset').options].map(o=>o.value), levels:[...document.getElementById('selLevel').options].map(o=>o.value)};");
+    const boot = await J(api, "const P=window.PERFT; if(!P) return {hook:false}; return {hook:true, state:P.state(), dom:P.dom(), title:document.title, presets:[...document.getElementById('perftPreset').options].map(o=>o.value), levels:[...document.getElementById('selLevel').options].map(o=>o.value), themes:[...document.getElementById('selTheme').options].map(o=>o.value)};");
     check("page boots with the PERFT hook", boot.hook === true);
     eq("title is PERFT", /PERFT/.test(boot.title), true);
     check("no console errors or exceptions at boot", api.errors.length === 0, api.errors.join(" | "));
@@ -76,6 +87,10 @@ async function setFenBox(api, text) {
     check("perft presets include the four standard positions and the current-position option",
       ["start", "kiwipete", "pos3", "pos4", "pos5", "pos6", "current"].every((v) => boot.presets.indexOf(v) >= 0), boot.presets.join(","));
     eq("FEN box shows the live position", boot.dom.fenBox, START_FEN);
+    eq("fresh boot uses the Midnight theme", boot.dom.theme, "midnight");
+    eq("theme select shows Midnight", boot.dom.themeValue, "midnight");
+    eq("five themes offered", boot.themes.join(","), "midnight,day,amber,slate,contrast");
+    eq("theme-color meta matches Midnight", boot.dom.metaColor, "#0d1015");
     eq("first DOM square is a8 when not flipped", await J(api, "return +document.querySelector('#board .sq').dataset.sq;"), 112);
 
     /* hidden elements must really be invisible */
@@ -298,7 +313,7 @@ async function setFenBox(api, text) {
     const savedOk = await api.poll("(() => { const s=window.PERFT.state(); return !s.thinking && s.moves.length>=2; })()", 9000);
     check("game ready to be persisted", savedOk === true);
     const beforeReload = await J(api, "const s=window.PERFT.state(); return {moves:s.moves, fen:s.fen, sans:s.sans};");
-    await api.reload(1600);
+    await reloadReady(api, 400);
     const afterReload = await J(api, "const s=window.PERFT.state(), d=window.PERFT.dom(); return {moves:s.moves, fen:s.fen, sans:s.sans, movesDom:d.moves, pieces:d.pieces, status:d.status, thinking:s.thinking, human:s.human, msg:d.fenMsg, undoDisabled:d.undoDisabled};");
     eq("reload restores the move list", JSON.stringify(afterReload.moves), JSON.stringify(beforeReload.moves));
     eq("reload restores the position", afterReload.fen, beforeReload.fen);
@@ -311,7 +326,7 @@ async function setFenBox(api, text) {
 
     /* corrupt save is ignored, loudly in state, silently in the console */
     await J(api, "localStorage.setItem('perft.v1', '{not json'); return true;");
-    await api.reload(1500);
+    await reloadReady(api, 400);
     const corrupt = await J(api, "const s=window.PERFT.state(), d=window.PERFT.dom(); return {fen:s.fen, moves:s.moves.length, pieces:d.pieces, errors:0};");
     eq("corrupt save boots to the initial position", corrupt.fen, START_FEN);
     eq("corrupt save leaves no moves", corrupt.moves, 0);
@@ -319,15 +334,110 @@ async function setFenBox(api, text) {
     check("corrupt save logs nothing", api.errors.length === 0, api.errors.join(" | "));
 
     await J(api, "localStorage.setItem('perft.v1', JSON.stringify({v:1,startFen:'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',moves:['e2e5','b1c3'],human:0,level:2,flipped:false})); return true;");
-    await api.reload(1500);
+    await reloadReady(api, 400);
     const illegalSave = await J(api, "const s=window.PERFT.state(); return {fen:s.fen, moves:s.moves.length};");
     eq("a save containing an illegal move is rejected", illegalSave.fen, START_FEN);
     eq("rejected save leaves no moves", illegalSave.moves, 0);
 
+    /* ---------------- colour themes ---------------- */
+    console.log("\n-- colour themes --");
+    const THEME_META = [
+      ["midnight", "Midnight", "#0d1015", "dark"],
+      ["day", "Daylight", "#f3efe4", "light"],
+      ["amber", "Amber (low blue)", "#120d06", "dark"],
+      ["slate", "Slate blue", "#0b1220", "dark"],
+      ["contrast", "High contrast", "#000000", "dark"]
+    ];
+    function parseColor(css) {
+      if (!css) return null;
+      const m = String(css).match(/rgba?\(([^)]+)\)/);
+      if (m) { const p = m[1].split(",").map((x) => parseFloat(x)); return [p[0], p[1], p[2]]; }
+      const h = String(css).trim().replace("#", "");
+      if (/^[0-9a-fA-F]{6}$/.test(h)) return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+      return null;
+    }
+    function relLum(css) {
+      const c = parseColor(css);
+      if (!c) return null;
+      const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+      return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]);
+    }
+    function contrastOf(a, b) {
+      const la = relLum(a), lb = relLum(b);
+      if (la === null || lb === null) return 0;
+      const hi = Math.max(la, lb), lo = Math.min(la, lb);
+      return (hi + 0.05) / (lo + 0.05);
+    }
+    const palette = {};
+    for (const [id, label, meta, scheme] of THEME_META) {
+      await setSelect(api, "selTheme", id);
+      await sleep(140);
+      const pal = await J(api, "const rs=getComputedStyle(document.documentElement); const cs=getComputedStyle(document.body); const card=document.querySelector('.side .card'); const muted=document.getElementById('perftStatus'); const pv=document.getElementById('roPv'); const btn=document.getElementById('btnNewWhite'); const lt=document.querySelector('#board .sq.lt'); const dk=document.querySelector('#board .sq.dk'); const wp=document.querySelector('#board .piece.w'); const bp=document.querySelector('#board .piece.b'); const g=(n)=>rs.getPropertyValue(n).trim(); return {attr:document.documentElement.getAttribute('data-theme'), scheme:rs.colorScheme, bg:cs.backgroundColor, ink:cs.color, card:getComputedStyle(card).backgroundColor, muted:getComputedStyle(muted).color, accent2:getComputedStyle(pv).color, btnBg:getComputedStyle(btn).backgroundColor, btnFg:getComputedStyle(btn).color, lt:getComputedStyle(lt).backgroundColor, dk:getComputedStyle(dk).backgroundColor, pw:getComputedStyle(wp).color, pws:getComputedStyle(wp).webkitTextStrokeColor, pb:getComputedStyle(bp).color, meta:document.querySelector('meta[name=\"theme-color\"]').content, sel:document.getElementById('selTheme').value, good:g('--good'), bad:g('--bad'), warm:{bg:g('--bg'),card:g('--card'),ink:g('--ink'),muted:g('--muted'),accent:g('--accent'),accent2:g('--accent2'),lt:g('--lt'),dk:g('--dk'),pw:g('--piece-w')}};");
+      eq(label + ": data-theme applied", pal.attr, id);
+      eq(label + ": select shows the theme", pal.sel, id);
+      eq(label + ": color-scheme", pal.scheme, scheme);
+      eq(label + ": theme-color meta follows", pal.meta, meta);
+      check(label + ": body text on page >= 7:1", contrastOf(pal.ink, pal.bg) >= 7, contrastOf(pal.ink, pal.bg).toFixed(2));
+      check(label + ": muted text on card >= 4.5:1", contrastOf(pal.muted, pal.card) >= 4.5, contrastOf(pal.muted, pal.card).toFixed(2));
+      check(label + ": PV accent on card >= 4.5:1", contrastOf(pal.accent2, pal.card) >= 4.5, contrastOf(pal.accent2, pal.card).toFixed(2));
+      check(label + ": primary button label on accent >= 4.5:1", contrastOf(pal.btnFg, pal.btnBg) >= 4.5, contrastOf(pal.btnFg, pal.btnBg).toFixed(2));
+      check(label + ": PASS colour on card >= 4.5:1", contrastOf(pal.good, pal.card) >= 4.5, contrastOf(pal.good, pal.card).toFixed(2));
+      check(label + ": FAIL colour on card >= 4.5:1", contrastOf(pal.bad, pal.card) >= 4.5, contrastOf(pal.bad, pal.card).toFixed(2));
+      check(label + ": light and dark squares distinct >= 1.9:1", contrastOf(pal.lt, pal.dk) >= 1.9, contrastOf(pal.lt, pal.dk).toFixed(2));
+      check(label + ": white and black pieces distinct >= 7:1", contrastOf(pal.pw, pal.pb) >= 7, contrastOf(pal.pw, pal.pb).toFixed(2));
+      check(label + ": white piece outline on fill >= 4.5:1", contrastOf(pal.pws, pal.pw) >= 4.5, contrastOf(pal.pws, pal.pw).toFixed(2));
+      if (id === "amber") {
+        const warmOk = ["bg", "card", "ink", "muted", "accent", "accent2", "lt", "dk", "pw"].every((k) => {
+          const c = parseColor(pal.warm[k]);
+          return c && c[2] < c[0];
+        });
+        check("Amber (low blue): every surface and ink keeps blue below red", warmOk, JSON.stringify(pal.warm));
+        check("Amber (low blue): page is darker than Daylight", relLum(pal.bg) < relLum(palette.day || "#ffffff"), String(relLum(pal.bg)));
+      }
+      palette[id] = pal.bg;
+    }
+    eq("all five themes paint a different page background", new Set(Object.values(palette)).size, 5);
+    check("Daylight is the light theme (page luminance > 0.5)", relLum(palette.day) > 0.5, String(relLum(palette.day)));
+
+    /* switching theme mid-game must not touch the game; the choice must survive reload */
+    await setSelect(api, "selTheme", "amber");
+    await clickBtn(api, "btnNewWhite");
+    await api.poll("(() => { return !window.PERFT.state().thinking; })()", 4000);
+    await clickSq(api, "e2");
+    await clickSq(api, "e4");
+    const themeReply = await api.poll("(() => { const s=window.PERFT.state(); return !s.thinking && s.moves.length>=2; })()", 9000);
+    check("game runs normally with Amber active", themeReply === true);
+    const midGame = await J(api, "const s=window.PERFT.state(), d=window.PERFT.dom(); return {fen:s.fen, moves:s.moves, sans:s.sans, pieces:d.pieces, theme:d.theme};");
+    await setSelect(api, "selTheme", "day");
+    await sleep(150);
+    const afterSwitch = await J(api, "const s=window.PERFT.state(), d=window.PERFT.dom(); return {fen:s.fen, moves:s.moves, sans:s.sans, pieces:d.pieces, theme:d.theme, thinking:s.thinking, saved:localStorage.getItem('perft.theme')};");
+    eq("switching theme leaves the position alone", afterSwitch.fen, midGame.fen);
+    eq("switching theme leaves the move list alone", JSON.stringify(afterSwitch.moves), JSON.stringify(midGame.moves));
+    eq("switching theme leaves the board whole (32 pieces)", afterSwitch.pieces, 32);
+    eq("switching theme does not start a search", afterSwitch.thinking, false);
+    eq("theme choice is written to its own storage key", afterSwitch.saved, "day");
+
+    await reloadReady(api, 400);
+    const afterThemeReload = await J(api, "const s=window.PERFT.state(), d=window.PERFT.dom(); return {fen:s.fen, moves:s.moves, sans:s.sans, theme:d.theme, themeValue:d.themeValue, meta:d.metaColor, movesDom:d.moves};");
+    eq("Daylight survives a reload", afterThemeReload.theme, "day");
+    eq("theme select shows Daylight after reload", afterThemeReload.themeValue, "day");
+    eq("theme-color meta is Daylight after reload", afterThemeReload.meta, "#f3efe4");
+    eq("game still restored alongside the theme", afterThemeReload.fen, midGame.fen);
+    eq("moves still restored alongside the theme", JSON.stringify(afterThemeReload.moves), JSON.stringify(midGame.moves));
+    eq("move list still rendered alongside the theme", JSON.stringify(afterThemeReload.movesDom), JSON.stringify(midGame.sans));
+
+    await J(api, "localStorage.setItem('perft.theme', 'neon'); return true;");
+    await reloadReady(api, 400);
+    const bogus = await J(api, "const d=window.PERFT.dom(); return {theme:d.theme, themeValue:d.themeValue, meta:d.metaColor};");
+    eq("an unknown saved theme falls back to Midnight", bogus.theme, "midnight");
+    eq("select shows Midnight after the bogus theme", bogus.themeValue, "midnight");
+    eq("theme-color meta falls back too", bogus.meta, "#0d1015");
+    check("a bogus theme logs nothing", api.errors.length === 0, api.errors.join(" | "));
+
     /* ---------------- responsive ---------------- */
     console.log("\n-- responsive --");
-    await J(api, "localStorage.removeItem('perft.v1'); return true;");
-    await api.reload(1400);
+    await J(api, "localStorage.removeItem('perft.v1'); localStorage.removeItem('perft.theme'); return true;");
+    await reloadReady(api, 400);
     const sizes = [[1500, 1000, 1], [1024, 900, 1], [768, 1000, 1], [390, 844, 2], [320, 700, 2]];
     for (const [w, h, dpr] of sizes) {
       await api.send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: dpr, mobile: false });
@@ -370,6 +480,22 @@ async function setFenBox(api, text) {
     await api.screenshot(path.join(SHOTS, "desktop-full.png"), { fullPage: true });
 
     eq("perft(4) on the shipped page = 197,281", await J(api, "const r=window.PERFT.dom().perftRows; return r[3] ? r[3].got + '/' + r[3].verdict : 'none';"), "197281/PASS");
+
+    /* one frame per theme, same mid-game + perft(4) state */
+    for (const [id] of THEME_META) {
+      await setSelect(api, "selTheme", id);
+      await sleep(260);
+      eq("screenshot frame is in theme: " + id, await J(api, "return document.documentElement.getAttribute('data-theme');"), id);
+      await api.screenshot(path.join(SHOTS, "theme-" + id + ".png"), { fullPage: false });
+    }
+    await setSelect(api, "selTheme", "day");
+    await api.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: false });
+    await sleep(320);
+    await api.screenshot(path.join(SHOTS, "phone-day.png"), { fullPage: true });
+    await api.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 1000, deviceScaleFactor: 1, mobile: false });
+    await sleep(200);
+    await setSelect(api, "selTheme", "midnight");
+    eq("theme is restored to Midnight after the captures", await J(api, "return window.PERFT.dom().theme;"), "midnight");
 
     eq("console stayed clean for the whole session", api.errors.length, 0);
     if (api.errors.length) console.log("     errors: " + api.errors.join("\n            "));

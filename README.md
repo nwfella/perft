@@ -6,11 +6,14 @@ One file, zero dependencies, no build step, no network. Open `index.html`.
 
 ![PERFT](screenshots/desktop.png)
 
+*Five themes: Midnight (default), Daylight, Amber (low blue), Slate blue, High contrast — see `screenshots/theme-*.png`.*
+
 ## What is on the page
 
 - **A playable board.** Full rules: castling, en passant, under-promotion, checkmate, stalemate, threefold repetition, fifty-move rule, insufficient material. You play White or Black; the engine answers from a Web Worker.
 - **An engine readout you can audit.** Depth, nodes, nodes/sec, time, a signed evaluation (or `M3` for mate in three), the principal variation in SAN, and an eval bar. Novice, Club, Expert and Maximum levels.
 - **The perft panel.** Pick a standard test position and a depth, press Run, and the browser counts the whole legal move tree from scratch — in the same worker and with the same move generator the opponent uses — then compares each row with the published count: PASS or FAIL.
+- **Five colour themes.** Midnight (default dark), Daylight (paper light), Amber (blue-light-sensitive: every surface and ink is strictly warm, blue channel below red), Slate blue (cool dark), High contrast (pure black/white/yellow with outlined pieces). Picked from the header, saved under its own key, applied through `data-theme` on `<html>`, mirrored into `<meta name="theme-color">`; readability is measured by the gate (text ≥ 7:1, muted/PV/PASS/FAIL/buttons ≥ 4.5:1, light vs dark squares ≥ 1.9:1, white vs black pieces ≥ 7:1, piece outline vs fill ≥ 4.5:1 — for every theme).
 - **FEN, undo, flip, new game.** Saved to `localStorage`; a corrupt save is ignored rather than crashing the page.
 
 ## Perft: why the numbers are the point
@@ -40,8 +43,8 @@ The shipped page carries those rows (dashes are beyond the browser cap — the N
 ## Gates
 
 ```bash
-node scripts/verify_app.js       # 264 assertions: perft suite, make/unmake, hash, SAN, search
-node scripts/browser_check.js    # 178 assertions: real Chrome over CDP, what rendered
+node scripts/verify_app.js       # 284 assertions: perft suite, make/unmake, hash, SAN, search, theme palettes
+node scripts/browser_check.js    # 274 assertions: real Chrome over CDP, what rendered
 ```
 
 `verify_app.js` lifts the shipped `CORE` block out of `index.html` between markers and runs it in a bare Node sandbox. It keeps its **own** copy of the published perft numbers and asserts the page's table equals it, then:
@@ -51,7 +54,7 @@ node scripts/browser_check.js    # 178 assertions: real Chrome over CDP, what re
 - checks en passant, castling through / out of check, under-promotion, SAN disambiguation (`Rad1`, `R1a3`), `+`/`#` suffixes on all 282 legal moves of the test set and SAN uniqueness;
 - proves the search: two mate-in-1s plus a third, an independently verified forced mate-in-2, checkmate and stalemate roots, fifty-move and insufficient-material draws, PV legality, colour-symmetric evaluation, determinism with a cold and a warm transposition table, and that a timed search respects its budget.
 
-`browser_check.js` drives headless Chrome over the DevTools Protocol and clicks squares with real mouse events: select e2 (2 targets) → e4 → the engine replies; live info streams at level 3; new game as Black; undo; flip; FEN refusal (visible message, position untouched) then loading a mate-in-1 and playing `Ra8#`; the promotion picker (under-promote to knight); the perft panel through its real selects and button — Initial d1–d4 and Kiwipete d1–d2 PASS, current-position mode COUNTED; reload persistence and two rejected saves; and no horizontal overflow or non-square board at 1500 / 1024 / 768 / 390 / 320 px. Console must stay clean for the whole session.
+`browser_check.js` drives headless Chrome over the DevTools Protocol and clicks squares with real mouse events: select e2 (2 targets) → e4 → the engine replies; live info streams at level 3; new game as Black; undo; flip; FEN refusal (visible message, position untouched) then loading a mate-in-1 and playing `Ra8#`; the promotion picker (under-promote to knight); the perft panel through its real selects and button — Initial d1–d4 and Kiwipete d1–d2 PASS, current-position mode COUNTED; reload persistence and two rejected saves; cycles every theme and computes WCAG contrast ratios from the live computed colours (and that Amber keeps blue below red), checks theme persistence across reload, fallback for a bogus saved theme, and that switching mid-game leaves the position untouched; and no horizontal overflow or non-square board at 1500 / 1024 / 768 / 390 / 320 px. Console must stay clean for the whole session. Screenshots for every theme are captured into `screenshots/`.
 
 ## Files
 
@@ -62,7 +65,7 @@ node scripts/browser_check.js    # 178 assertions: real Chrome over CDP, what re
 | `scripts/browser_check.js` | tier-2 gate in a real browser |
 | `scripts/cdp.js` | minimal CDP driver, no dependencies |
 | `SPEC.md` | design spec and acceptance criteria |
-| `screenshots/` | desktop and phone captures from the gate run |
+| `screenshots/` | desktop, phone and one frame per theme, captured by the gate run |
 
 ## Licence
 

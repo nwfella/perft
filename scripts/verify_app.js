@@ -100,6 +100,45 @@ const missingIds = usedIds.filter((id) => !markupIds.has(id));
 eq("every $(\"id\") resolves to real markup", missingIds.join(","), "");
 check("core exposes a DOM-free perft panel source (PERFT_SUITE non-empty)", Core.PERFT_SUITE.length >= 5);
 
+/* ---------------- 2b. colour themes ---------------- */
+console.log("\n== 2b. colour themes ==");
+check("html opens with data-theme=\"midnight\"", /<html[^>]+\bdata-theme="midnight"/.test(html));
+check("meta theme-color ships in the head", /<meta name="theme-color" content="#0d1015">/.test(html));
+const THEME_IDS = ["midnight", "day", "amber", "slate", "contrast"];
+for (const id of THEME_IDS) check("theme defined in the DOM layer: " + id, new RegExp("\\b" + id + ":\\s*\\{\\s*name:").test(domSrc));
+for (const id of ["day", "amber", "slate", "contrast"]) check("CSS palette block exists: " + id, new RegExp('html\\[data-theme="' + id + '"\\]\\s*\\{').test(html));
+check("default palette lives in :root", /:root\s*\{[^}]*--bg:\s*#0d1015/.test(html));
+check("every theme override is a complete palette (same tokens as :root)", (function () {
+  const rootBlock = html.match(/:root\s*\{([^}]*)\}/);
+  if (!rootBlock) return false;
+  const tokens = (b) => (b.match(/--[a-z0-9-]+(?=\s*:)/g) || []).filter((k) => k !== "--mono" && k !== "--sans").sort().join(",");
+  const want = tokens(rootBlock[1]);
+  if (want.split(",").length < 28) return false;
+  for (const id of ["day", "amber", "slate", "contrast"]) {
+    const m = html.match(new RegExp('html\\[data-theme="' + id + '"\\]\\s*\\{([^}]*)\\}'));
+    if (!m || tokens(m[1]) !== want) return false;
+  }
+  return true;
+})());
+check("theme selector sits in the header with a label", /<label class="themerow" for="selTheme">/.test(html) && /<select class="sel" id="selTheme"/.test(html));
+check("theme preference has its own storage key", /const LS_THEME = "perft\.theme"/.test(domSrc));
+check("theme is applied through data-theme on the root element", /document\.documentElement\.setAttribute\("data-theme", id\)/.test(domSrc));
+check("theme-color meta is kept in step with the theme", /meta\[name="theme-color"\]/.test(domSrc));
+check("hook exposes setTheme and the theme list", /\bsetTheme\s*:/.test(domSrc) && /\bthemes\s*:\s*THEMES/.test(domSrc));
+check("amber palette is strictly warm (blue channel suppressed)", (function () {
+  const m = html.match(/html\[data-theme="amber"\]\s*\{([^}]*)\}/);
+  if (!m) return false;
+  const block = m[1];
+  const warm = ["--bg", "--card", "--ink", "--accent", "--accent2", "--lt", "--dk", "--piece-w"];
+  return warm.every((k) => {
+    const v = block.match(new RegExp(k + ":\\s*#([0-9a-fA-F]{6})"));
+    if (!v) return false;
+    const r = parseInt(v[1].slice(0, 2), 16), b = parseInt(v[1].slice(4, 6), 16);
+    return b < r;
+  });
+})());
+check("daylight palette declares a light colour-scheme, the rest dark", /html\[data-theme="day"\]\s*\{[^}]*color-scheme:\s*light/.test(html) && (html.match(/color-scheme:\s*dark/g) || []).length >= 4);
+
 /* ---------------- 3. FEN and board ---------------- */
 console.log("\n== 3. FEN parse / serialise ==");
 for (const [id, fen] of REF) {

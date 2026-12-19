@@ -57,7 +57,8 @@ The engine is written from scratch: no libraries, no chess.js, no Stockfish, no 
 
 ## 4. Interface
 
-- Header: `PERFT` wordmark + one-line claim.
+- Header: `PERFT` wordmark, a theme select on the right (Midnight, Daylight, Amber · low blue, Slate blue, High contrast), + one-line claim.
+- **Themes.** All colours are CSS custom properties on `:root` (Midnight default); each extra theme is one `html[data-theme="…"]` block that overrides the complete palette. Applied via `data-theme` on `<html>`, mirrored into `<meta name="theme-color">`, persisted under `perft.theme` (unknown values fall back to Midnight). Amber is the blue-light-sensitive theme: every surface and ink keeps its blue channel below red. Gate thresholds per theme: body text ≥ 7:1, muted text / PV accent / button label / PASS / FAIL on card ≥ 4.5:1, light vs dark squares ≥ 1.9:1, white vs black pieces ≥ 7:1, piece outline on fill ≥ 4.5:1.
 - Left column: the board (8×8 DOM grid, solid Unicode glyphs, CSS-coloured per side; light/dark squares; selected, legal-target, last-move and check highlights), status line (`aria-live`), controls: **New as White**, **New as Black**, **Undo**, **Flip**, level select.
 - Right column: eval card (bar, signed score or `M3`, depth / nodes / nps / ms, PV in SAN), moves card (SAN move list, current move highlighted), FEN card (load / copy), **Perft gate card** (preset select, depth select, Run, result table with expected / got / ms / PASS-FAIL, note explaining what perft proves).
 - Responsive: two columns ≥ 1000 px, one column below; board never exceeds viewport; no horizontal overflow at 320 px. `prefers-reduced-motion` disables transitions. `[hidden] { display:none !important }`.
@@ -65,7 +66,7 @@ The engine is written from scratch: no libraries, no chess.js, no Stockfish, no 
 
 ## 5. Packaging and gates
 
-- Files: `index.html`, `README.md`, `LICENSE` (MIT), `SPEC.md`, `.nojekyll`, `package.json` (`verify`, `verify:browser`, `verify:all`), `scripts/verify_app.js` (tier 1, Node), `scripts/browser_check.js` + `scripts/cdp.js` (tier 2, headless Chrome over CDP), `screenshots/`.
+- Files: `index.html`, `README.md`, `LICENSE` (MIT), `SPEC.md`, `.nojekyll`, `package.json` (`verify`, `verify:browser`, `verify:all`), `scripts/verify_app.js` (tier 1, Node), `scripts/browser_check.js` + `scripts/cdp.js` (tier 2, headless Chrome over CDP), `screenshots/` (desktop, phone, one frame per theme).
 - Core lives between `/* CORE-START */` and `/* CORE-END */` as `function PerftCoreFactory() {…}` + `const Core = PerftCoreFactory();`. The worker is built from `PerftCoreFactory.toString()` in a Blob — the same code path in Node, page and worker.
 - Tier-1 gate (`scripts/verify_app.js`) asserts, with its own independent copy of the published perft numbers:
   - markers, DOM-free core, no external assets, no timers requirement N/A, `[hidden]` rule, reduced-motion rule, `.nojekyll` present;
@@ -93,4 +94,5 @@ The engine is written from scratch: no libraries, no chess.js, no Stockfish, no 
 5. Perft panel reproduces Initial d3 = 8902 and Kiwipete d2 = 2039 in the real browser.
 6. No horizontal overflow at 1500 / 1024 / 768 / 390 / 320 px.
 7. Reload restores the game; corrupt save is ignored.
-8. Deployed bytes equal the gated `index.html` (loaded with `node scripts/browser_check.js --url=https://nwfella.github.io/perft/`).
+8. Every theme passes its contrast thresholds in the live browser, survives a reload, falls back to Midnight when unknown, and switching it mid-game never changes the position.
+9. Deployed bytes equal the gated `index.html` (loaded with `node scripts/browser_check.js --url=https://nwfella.github.io/perft/`).
