@@ -1,0 +1,1743 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PERFT — a chess engine that counts</title>
+<meta name="description" content="A complete chess engine in one HTML file. Play it, or run the perft gate and watch it count every legal move tree against the published numbers.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230d1015'/%3E%3Ctext x='32' y='47' font-size='42' text-anchor='middle' fill='%23e0a33e'%3E%E2%99%9E%3C/text%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #0d1015; --bg2: #11151c; --card: #161b23; --line: #242c38;
+    --ink: #e9edf3; --muted: #8b97a8; --accent: #e0a33e; --accent2: #f0c36a;
+    --good: #4cc38a; --bad: #e5534b;
+    --lt: #e6dfcb; --dk: #7a8d7c;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 var(--sans); }
+  [hidden] { display: none !important; }
+  button, select, textarea { font: inherit; color: inherit; }
+  a { color: var(--accent2); }
+
+  header.top { max-width: 1120px; margin: 0 auto; padding: 26px 16px 6px; }
+  .brand { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
+  h1 { margin: 0; font-size: clamp(30px, 5vw, 44px); letter-spacing: .14em; font-weight: 800; color: var(--ink); }
+  h1 span { color: var(--accent); }
+  .tag { color: var(--muted); font-size: 14px; max-width: 720px; margin: 4px 0 0; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 14px 16px 56px; display: grid; grid-template-columns: minmax(280px, 520px) minmax(0, 1fr); gap: 22px; align-items: start; }
+  @media (max-width: 980px) { .wrap { grid-template-columns: minmax(0, 1fr); } }
+
+  /* ---------------- board ---------------- */
+  .boardcol { min-width: 0; }
+  #boardWrap { width: 100%; max-width: 560px; }
+  #board { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); grid-template-rows: repeat(8, minmax(0, 1fr)); width: 100%; aspect-ratio: 1 / 1; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); container-type: inline-size; box-shadow: 0 18px 40px rgba(0,0,0,.35); touch-action: manipulation; }
+  .sq { position: relative; display: flex; align-items: center; justify-content: center; border: 0; padding: 0; margin: 0; cursor: pointer; min-width: 0; min-height: 0; overflow: hidden; -webkit-tap-highlight-color: transparent; }
+  .sq.lt { background: var(--lt); }
+  .sq.dk { background: var(--dk); }
+  .sq:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; z-index: 2; }
+  .sq .piece { font-size: 38px; font-size: 9.4cqw; line-height: 1; pointer-events: none; user-select: none; }
+  .piece.w { color: #fbf8f0; -webkit-text-stroke: 1.4px #2b2f36; text-shadow: 0 2px 2px rgba(0,0,0,.35); }
+  .piece.b { color: #1a1d22; -webkit-text-stroke: 1px rgba(255,255,255,.22); text-shadow: 0 1px 1px rgba(0,0,0,.3); }
+  .sq.last { box-shadow: inset 0 0 0 100px rgba(224, 163, 62, .30); }
+  .sq.sel { box-shadow: inset 0 0 0 4px var(--accent); }
+  .sq.sel.last { box-shadow: inset 0 0 0 4px var(--accent), inset 0 0 0 100px rgba(224,163,62,.22); }
+  .sq.target::after { content: ""; position: absolute; width: 26%; height: 26%; border-radius: 50%; background: rgba(15, 18, 22, .34); }
+  .sq.cap::after { content: ""; position: absolute; inset: 6%; border-radius: 50%; border: .45cqw solid rgba(15, 18, 22, .38); }
+  .sq.chk { background-image: radial-gradient(circle at 50% 42%, rgba(229, 83, 75, .85) 0%, rgba(229, 83, 75, .55) 42%, rgba(229, 83, 75, 0) 72%); }
+  .cf, .cr { position: absolute; font-size: 10px; font-size: 2.7cqw; font-weight: 700; line-height: 1; pointer-events: none; user-select: none; opacity: .82; }
+  .cf { right: 4px; bottom: 3px; color: #3c4438; }
+  .dk .cf, .lt .cr { color: #2f3a2f; }
+  .lt .cf, .dk .cr { color: #46503f; }
+  .cr { left: 3px; top: 3px; }
+  #board.lock .sq { cursor: default; }
+
+  .statusbar { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 12px 2px 4px; min-height: 28px; }
+  #status { font-weight: 700; font-size: 17px; }
+  #statusSub { color: var(--muted); font-size: 13px; }
+  #promoBar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0 2px; padding: 8px 10px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; font-size: 13px; color: var(--muted); }
+  #promoBar button { width: 40px; height: 40px; font-size: 24px; line-height: 1; background: var(--bg2); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; color: var(--ink); }
+  #promoBar button:hover { border-color: var(--accent); }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center; }
+  .btn { background: var(--card); border: 1px solid var(--line); border-radius: 9px; padding: 9px 13px; cursor: pointer; font-size: 14px; font-weight: 600; color: var(--ink); min-height: 40px; }
+  .btn:hover:not(:disabled) { border-color: var(--accent); }
+  .btn:disabled { opacity: .42; cursor: default; }
+  .btn.primary { background: var(--accent); color: #1a1408; border-color: var(--accent); }
+  .btn.primary:hover { background: var(--accent2); }
+  select.sel { background: var(--card); border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; min-height: 40px; cursor: pointer; }
+
+  /* ---------------- side cards ---------------- */
+  .side { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; min-width: 0; }
+  .card h2, .card summary { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); font-weight: 700; margin: 0 0 10px; }
+  .card summary { cursor: pointer; list-style: none; display: flex; justify-content: space-between; align-items: center; margin: 0; }
+  .card summary::-webkit-details-marker { display: none; }
+  .card summary::after { content: "+"; color: var(--accent); font-size: 16px; line-height: 1; }
+  details[open] > summary { margin-bottom: 10px; }
+  details[open] > summary::after { content: "−"; }
+
+  .evalhead { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+  .evalhead .lab { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+  #evalText { font: 700 22px/1 var(--mono); color: var(--ink); }
+  #evalTrack { position: relative; height: 10px; border-radius: 999px; background: #22272f; overflow: hidden; margin: 10px 0 10px; border: 1px solid var(--line); }
+  #evalFill { position: absolute; left: 0; top: 0; bottom: 0; width: 50%; background: linear-gradient(90deg, #d8d2c0, #fffdf6); transition: width .25s ease; }
+  .readouts { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-size: 13px; }
+  .readouts b { color: var(--ink); font-family: var(--mono); font-weight: 600; }
+  #roPv { margin-top: 8px; font-family: var(--mono); font-size: 13px; color: var(--accent2); min-height: 20px; overflow-wrap: anywhere; }
+
+  #moveScroll { max-height: 190px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--bg2); }
+  #moveList { list-style: none; margin: 0; padding: 6px 8px; font-family: var(--mono); font-size: 13.5px; }
+  #moveList li { display: grid; grid-template-columns: 34px minmax(0, 1fr) minmax(0, 1fr); gap: 4px; padding: 2px 0; }
+  #moveList li:nth-child(odd) { background: rgba(255,255,255,.02); }
+  #moveList .mn { color: var(--muted); }
+  #moveList .mv.cur { color: var(--accent2); font-weight: 700; }
+  #moveList .empty { display: block; color: var(--muted); font-family: var(--sans); font-size: 13px; }
+
+  #fenBox { width: 100%; resize: vertical; background: var(--bg2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-family: var(--mono); font-size: 12.5px; line-height: 1.4; min-height: 52px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; align-items: center; }
+  #fenMsg { font-size: 12.5px; color: var(--muted); min-height: 18px; margin-top: 6px; }
+
+  .perftrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .perftrow select { max-width: 100%; }
+  #perftPreset { flex: 1 1 150px; min-width: 0; }
+  .tablewrap { margin-top: 10px; overflow-x: auto; max-width: 100%; }
+  #perftTable { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 12px; font-variant-numeric: tabular-nums; }
+  #perftTable th { text-align: right; color: var(--muted); font-weight: 600; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; padding: 4px 5px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  #perftTable th:first-child, #perftTable td:first-child { text-align: left; }
+  #perftTable td { text-align: right; padding: 5px 5px; border-bottom: 1px solid rgba(255,255,255,.05); white-space: nowrap; }
+  #perftTable tr.ok td:last-child { color: var(--good); font-weight: 700; }
+  #perftTable tr.bad td { color: var(--bad); }
+  #perftTable tr.bad td:last-child { font-weight: 700; }
+  #perftTable td:last-child { letter-spacing: .06em; }
+  #perftStatus { margin-top: 8px; font-size: 12.5px; color: var(--muted); min-height: 18px; font-variant-numeric: tabular-nums; }
+  .note { margin: 10px 0 0; font-size: 12.5px; color: var(--muted); }
+  .note code { font-family: var(--mono); color: var(--accent2); }
+
+  footer { max-width: 1120px; margin: 0 auto; padding: 0 16px 40px; color: var(--muted); font-size: 12.5px; }
+  footer code { font-family: var(--mono); }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; animation: none !important; }
+  }
+  @media (max-width: 560px) {
+    .btn { padding: 8px 11px; font-size: 13.5px; }
+    .card { padding: 12px 12px; }
+    #evalText { font-size: 20px; }
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <h1>PER<span>FT</span></h1>
+    <p class="tag">A complete chess engine in one HTML file — and a gate you can run yourself: it counts every legal move tree from a position and checks the total against the published number.</p>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="boardcol" aria-label="Board">
+    <div id="boardWrap">
+      <div id="board" role="group" aria-label="Chess board"></div>
+    </div>
+    <div class="statusbar">
+      <span id="status" aria-live="polite">Your move</span>
+      <span id="statusSub"></span>
+    </div>
+    <div id="promoBar" hidden>
+      <span>Promote to</span>
+      <button type="button" data-promo="5" aria-label="Queen">&#9819;</button>
+      <button type="button" data-promo="4" aria-label="Rook">&#9820;</button>
+      <button type="button" data-promo="3" aria-label="Bishop">&#9821;</button>
+      <button type="button" data-promo="2" aria-label="Knight">&#9822;</button>
+    </div>
+    <div class="controls">
+      <button class="btn primary" id="btnNewWhite" type="button">New as White</button>
+      <button class="btn" id="btnNewBlack" type="button">New as Black</button>
+      <button class="btn" id="btnUndo" type="button">Undo</button>
+      <button class="btn" id="btnFlip" type="button">Flip</button>
+      <select class="sel" id="selLevel" aria-label="Engine level"></select>
+    </div>
+  </section>
+
+  <section class="side" aria-label="Engine">
+    <div class="card">
+      <div class="evalhead"><span class="lab">Evaluation</span><span id="evalText">0.00</span></div>
+      <div id="evalTrack" aria-hidden="true"><div id="evalFill"></div></div>
+      <div class="readouts">
+        <span>depth <b id="roDepth">–</b></span>
+        <span>nodes <b id="roNodes">–</b></span>
+        <span><b id="roNps">–</b> nps</span>
+        <span>time <b id="roTime">–</b></span>
+      </div>
+      <div id="roPv">–</div>
+    </div>
+
+    <div class="card">
+      <h2>Moves</h2>
+      <div id="moveScroll"><ol id="moveList"><li class="empty">No moves yet — you are up.</li></ol></div>
+    </div>
+
+    <details class="card" open>
+      <summary>Position (FEN)</summary>
+      <textarea id="fenBox" rows="2" spellcheck="false" aria-label="FEN"></textarea>
+      <div class="row">
+        <button class="btn" id="btnLoadFen" type="button">Load FEN</button>
+        <button class="btn" id="btnCopyFen" type="button">Copy</button>
+      </div>
+      <div id="fenMsg" aria-live="polite"></div>
+    </details>
+
+    <details class="card" id="perftCard" open>
+      <summary>Perft gate — count the legal move tree</summary>
+      <div class="perftrow">
+        <select class="sel" id="perftPreset" aria-label="Perft position"></select>
+        <select class="sel" id="perftDepth" aria-label="Perft depth"></select>
+        <button class="btn primary" id="btnPerft" type="button">Run perft</button>
+      </div>
+      <div class="tablewrap">
+        <table id="perftTable">
+          <thead><tr><th>depth</th><th>published</th><th>counted</th><th>time</th><th>verdict</th></tr></thead>
+          <tbody id="perftBody"></tbody>
+        </table>
+      </div>
+      <div id="perftStatus" aria-live="polite">Pick a position and a depth, then run it.</div>
+      <p class="note"><b>Perft(n)</b> counts every legal sequence of <i>n</i> moves from a position. The published column is the reference count for that standard test position; one missing en-passant capture, one castle through check, one ignored pin and the count is wrong. The engine plays with the same move generator this panel counts, so a green table is a statement about the opponent too.</p>
+    </details>
+  </section>
+</main>
+
+<footer>
+  Single-file chess engine: 0x88 board, perft-verified move generator, alpha-beta + quiescence + transposition table, running in a Web Worker. No libraries, no network, no build step. Source and gates on <a href="https://github.com/nwfella/perft">GitHub</a>.
+</footer>
+
+<script>
+/* CORE-START */
+function PerftCoreFactory() {
+  "use strict";
+
+  const WHITE = 0, BLACK = 1;
+  const PAWN = 1, KNIGHT = 2, BISHOP = 3, ROOK = 4, QUEEN = 5, KING = 6;
+  const F_QUIET = 0, F_DOUBLE = 1, F_KCASTLE = 2, F_QCASTLE = 3, F_CAPTURE = 4, F_EP = 5;
+  const MATE = 30000, INF = 1000000, MAXPLY = 120;
+  const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+  const KN_OFF = [31, 33, 14, 18, -31, -33, -14, -18];
+  const BI_OFF = [15, 17, -15, -17];
+  const RO_OFF = [16, -16, 1, -1];
+  const QU_OFF = [15, 17, -15, -17, 16, -16, 1, -1];
+
+  const PIECE_FROM = { p: 9, n: 10, b: 11, r: 12, q: 13, k: 14, P: 1, N: 2, B: 3, R: 4, Q: 5, K: 6 };
+  const PIECE_TO_CHAR = { 1: "P", 2: "N", 3: "B", 4: "R", 5: "Q", 6: "K", 9: "p", 10: "n", 11: "b", 12: "r", 13: "q", 14: "k" };
+
+  /* ---------------- Zobrist (deterministic PRNG: no Math.random in the core) ---------------- */
+  function mulberry32(a) {
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return (t ^ (t >>> 14)) >>> 0;
+    };
+  }
+  const rng = mulberry32(0x51ED270B);
+  const ZP1 = new Uint32Array(16 * 128), ZP2 = new Uint32Array(16 * 128);
+  for (let i = 0; i < ZP1.length; i++) { ZP1[i] = rng(); ZP2[i] = rng(); }
+  const ZC1 = new Uint32Array(16), ZC2 = new Uint32Array(16);
+  for (let i = 0; i < 16; i++) { ZC1[i] = rng(); ZC2[i] = rng(); }
+  const ZE1 = new Uint32Array(8), ZE2 = new Uint32Array(8);
+  for (let i = 0; i < 8; i++) { ZE1[i] = rng(); ZE2[i] = rng(); }
+  const ZS1 = rng(), ZS2 = rng();
+
+  /* ---------------- move encoding ---------------- */
+  function mkMove(from, to, promo, flag) { return (from | (to << 7) | (promo << 14) | (flag << 17)) >>> 0; }
+  const mFrom = (m) => m & 127;
+  const mTo = (m) => (m >> 7) & 127;
+  const mPromo = (m) => (m >> 14) & 7;
+  const mFlag = (m) => (m >> 17) & 7;
+  function sqName(sq) { return "abcdefgh"[sq & 7] + (1 + (sq >> 4)); }
+  function nameSq(s) { return ((s.charCodeAt(1) - 49) << 4) | (s.charCodeAt(0) - 97); }
+
+  /* ---------------- evaluation tables (simplified-eval set, rank 8 first) ---------------- */
+  const PST_PAWN = [
+    0, 0, 0, 0, 0, 0, 0, 0,
+    50, 50, 50, 50, 50, 50, 50, 50,
+    10, 10, 20, 30, 30, 20, 10, 10,
+    5, 5, 10, 25, 25, 10, 5, 5,
+    0, 0, 0, 20, 20, 0, 0, 0,
+    5, -5, -10, 0, 0, -10, -5, 5,
+    5, 10, 10, -20, -20, 10, 10, 5,
+    0, 0, 0, 0, 0, 0, 0, 0];
+  const PST_KNIGHT = [
+    -50, -40, -30, -30, -30, -30, -40, -50,
+    -40, -20, 0, 0, 0, 0, -20, -40,
+    -30, 0, 10, 15, 15, 10, 0, -30,
+    -30, 5, 15, 20, 20, 15, 5, -30,
+    -30, 0, 15, 20, 20, 15, 0, -30,
+    -30, 5, 10, 15, 15, 10, 5, -30,
+    -40, -20, 0, 5, 5, 0, -20, -40,
+    -50, -40, -30, -30, -30, -30, -40, -50];
+  const PST_BISHOP = [
+    -20, -10, -10, -10, -10, -10, -10, -20,
+    -10, 0, 0, 0, 0, 0, 0, -10,
+    -10, 0, 5, 10, 10, 5, 0, -10,
+    -10, 5, 5, 10, 10, 5, 5, -10,
+    -10, 0, 10, 10, 10, 10, 0, -10,
+    -10, 10, 10, 10, 10, 10, 10, -10,
+    -10, 5, 0, 0, 0, 0, 5, -10,
+    -20, -10, -10, -10, -10, -10, -10, -20];
+  const PST_ROOK = [
+    0, 0, 0, 0, 0, 0, 0, 0,
+    5, 10, 10, 10, 10, 10, 10, 5,
+    -5, 0, 0, 0, 0, 0, 0, -5,
+    -5, 0, 0, 0, 0, 0, 0, -5,
+    -5, 0, 0, 0, 0, 0, 0, -5,
+    -5, 0, 0, 0, 0, 0, 0, -5,
+    -5, 0, 0, 0, 0, 0, 0, -5,
+    0, 0, 0, 5, 5, 0, 0, 0];
+  const PST_QUEEN = [
+    -20, -10, -10, -5, -5, -10, -10, -20,
+    -10, 0, 0, 0, 0, 0, 0, -10,
+    -10, 0, 5, 5, 5, 5, 0, -10,
+    -5, 0, 5, 5, 5, 5, 0, -5,
+    0, 0, 5, 5, 5, 5, 0, -5,
+    -10, 5, 5, 5, 5, 5, 0, -10,
+    -10, 0, 5, 0, 0, 0, 0, -10,
+    -20, -10, -10, -5, -5, -10, -10, -20];
+  const PST_KING_MG = [
+    -30, -40, -40, -50, -50, -40, -40, -30,
+    -30, -40, -40, -50, -50, -40, -40, -30,
+    -30, -40, -40, -50, -50, -40, -40, -30,
+    -30, -40, -40, -50, -50, -40, -40, -30,
+    -20, -30, -30, -40, -40, -30, -30, -20,
+    -10, -20, -20, -20, -20, -20, -20, -10,
+    20, 20, 0, 0, 0, 0, 20, 20,
+    20, 30, 10, 0, 0, 10, 30, 20];
+  const PST_KING_EG = [
+    -50, -40, -30, -20, -20, -30, -40, -50,
+    -30, -20, -10, 0, 0, -10, -20, -30,
+    -30, -10, 20, 30, 30, 20, -10, -30,
+    -30, -10, 30, 40, 40, 30, -10, -30,
+    -30, -10, 30, 40, 40, 30, -10, -30,
+    -30, -10, 20, 30, 30, 20, -10, -30,
+    -30, -30, 0, 0, 0, 0, -30, -30,
+    -50, -30, -30, -30, -30, -30, -30, -50];
+  const VALUE = [0, 100, 320, 330, 500, 900, 0];
+  const PST = [null, PST_PAWN, PST_KNIGHT, PST_BISHOP, PST_ROOK, PST_QUEEN, null];
+
+  /* ---------------- transposition table (shared across searches) ---------------- */
+  const TT_BITS = 19, TT_SIZE = 1 << TT_BITS, TT_MASK = TT_SIZE - 1;
+  const TT_K1 = new Int32Array(TT_SIZE), TT_K2 = new Int32Array(TT_SIZE);
+  const TT_MV = new Int32Array(TT_SIZE), TT_SC = new Int16Array(TT_SIZE);
+  const TT_DP = new Int8Array(TT_SIZE), TT_FL = new Int8Array(TT_SIZE);
+  const TT_EXACT = 1, TT_ALPHA = 2, TT_BETA = 3;
+  function clearTT() { TT_FL.fill(0); TT_K1.fill(0); TT_K2.fill(0); }
+
+  /* ---------------- Position ---------------- */
+  class Position {
+    constructor(fen) {
+      this.b = new Int8Array(128);
+      this.kingSq = new Int32Array(2);
+      this.uCap = new Int8Array(512);
+      this.uCapSq = new Int16Array(512);
+      this.uCastling = new Int8Array(512);
+      this.uEp = new Int16Array(512);
+      this.uHalf = new Int16Array(512);
+      this.hist1 = new Uint32Array(4096);
+      this.hist2 = new Uint32Array(4096);
+      this.histLen = 0;
+      this.ply = 0;
+      this._b = [];
+      this.setFen(fen || START_FEN);
+    }
+
+    /* independent, from-scratch hash — used at load and by the gate to verify the incremental hash */
+    computeHash() {
+      let h1 = 0, h2 = 0;
+      for (let sq = 0; sq < 128; sq++) {
+        if (sq & 0x88) continue;
+        const p = this.b[sq];
+        if (p) { const k = p * 128 + sq; h1 ^= ZP1[k]; h2 ^= ZP2[k]; }
+      }
+      if (this.side === BLACK) { h1 ^= ZS1; h2 ^= ZS2; }
+      h1 ^= ZC1[this.castling]; h2 ^= ZC2[this.castling];
+      if (this.ep >= 0) { const f = this.ep & 7; h1 ^= ZE1[f]; h2 ^= ZE2[f]; }
+      return [h1 >>> 0, h2 >>> 0];
+    }
+
+    setFen(fen) {
+      if (typeof fen !== "string") throw new Error("FEN must be a string");
+      const parts = fen.trim().split(/\s+/);
+      if (parts.length < 4) throw new Error("FEN needs at least 4 fields");
+      this.b.fill(0);
+      let rank = 7, file = 0;
+      for (let i = 0; i < parts[0].length; i++) {
+        const ch = parts[0][i];
+        if (ch === "/") { rank--; file = 0; }
+        else if (ch >= "1" && ch <= "8") file += +ch;
+        else {
+          const p = PIECE_FROM[ch];
+          if (!p) throw new Error("bad FEN piece '" + ch + "'");
+          if (rank < 0 || file > 7) throw new Error("FEN board does not fit 8x8");
+          const sq = (rank << 4) | file;
+          if (this.b[sq]) throw new Error("FEN board square used twice");
+          this.b[sq] = p;
+          if ((p & 7) === KING) this.kingSq[p >> 3] = sq;
+          file++;
+        }
+      }
+      if (rank !== 0) throw new Error("FEN board has too few ranks");
+      if (this.b[this.kingSq[WHITE]] !== KING) throw new Error("FEN has no white king");
+      if (this.b[this.kingSq[BLACK]] !== 14) throw new Error("FEN has no black king");
+      this.side = parts[1] === "b" ? BLACK : parts[1] === "w" ? WHITE : (() => { throw new Error("bad FEN side"); })();
+      let cr = 0;
+      const cstr = parts[2];
+      if (cstr !== "-") {
+        if (cstr.indexOf("K") >= 0) cr |= 1;
+        if (cstr.indexOf("Q") >= 0) cr |= 2;
+        if (cstr.indexOf("k") >= 0) cr |= 4;
+        if (cstr.indexOf("q") >= 0) cr |= 8;
+      }
+      this.castling = cr;
+      if (parts[3] === "-") this.ep = -1;
+      else {
+        if (!/^[a-h][1-8]$/.test(parts[3])) throw new Error("bad FEN en-passant square");
+        this.ep = nameSq(parts[3]);
+      }
+      this.half = parts[4] !== undefined ? +parts[4] : 0;
+      this.fullmove = parts[5] !== undefined ? +parts[5] : 1;
+      if (!(this.half >= 0) || !(this.fullmove >= 1)) throw new Error("bad FEN clocks");
+      this.ply = 0;
+      this.histLen = 0;
+      const h = this.computeHash();
+      this.h1 = h[0]; this.h2 = h[1];
+      this.pushKey();
+      return this;
+    }
+
+    fen() {
+      let s = "";
+      for (let rank = 7; rank >= 0; rank--) {
+        let empty = 0;
+        for (let file = 0; file < 8; file++) {
+          const p = this.b[(rank << 4) | file];
+          if (!p) empty++;
+          else { if (empty) { s += empty; empty = 0; } s += PIECE_TO_CHAR[p]; }
+        }
+        if (empty) s += empty;
+        if (rank) s += "/";
+      }
+      let cast = "";
+      if (this.castling & 1) cast += "K";
+      if (this.castling & 2) cast += "Q";
+      if (this.castling & 4) cast += "k";
+      if (this.castling & 8) cast += "q";
+      return s + " " + (this.side === WHITE ? "w" : "b") + " " + (cast || "-") + " " +
+        (this.ep >= 0 ? sqName(this.ep) : "-") + " " + this.half + " " + this.fullmove;
+    }
+
+    pushKey() {
+      this.hist1[this.histLen] = this.h1;
+      this.hist2[this.histLen] = this.h2;
+      this.histLen++;
+    }
+
+    /* append position hashes that occurred BEFORE the current position (game history) */
+    setPrior(keys) {
+      if (!keys || !keys.length) return this;
+      const cur1 = this.h1, cur2 = this.h2;
+      const n = this.histLen - 1; // entries before the current position
+      const extra = Math.min(keys.length, 4095 - n);
+      for (let i = n - 1; i >= 0; i--) { this.hist1[i + extra] = this.hist1[i]; this.hist2[i + extra] = this.hist2[i]; }
+      for (let i = 0; i < extra; i++) { this.hist1[i] = keys[i][0]; this.hist2[i] = keys[i][1]; }
+      this.hist1[n + extra] = cur1; this.hist2[n + extra] = cur2;
+      this.histLen = n + extra + 1;
+      return this;
+    }
+
+    repCount() {
+      let c = 0;
+      const h1 = this.h1, h2 = this.h2, n = this.histLen;
+      for (let i = 0; i < n; i++) if (this.hist1[i] === h1 && this.hist2[i] === h2) c++;
+      return c;
+    }
+
+    isThreefold() { return this.repCount() >= 3; }
+
+    buf(ply) { let a = this._b[ply]; if (!a) { a = new Int32Array(256); this._b[ply] = a; } return a; }
+
+    attacked(sq, by) {
+      const b = this.b;
+      const pd = by === WHITE ? -16 : 16;
+      let t = sq + pd - 1;
+      if (!(t & 0x88) && b[t] === (PAWN | (by << 3))) return true;
+      t = sq + pd + 1;
+      if (!(t & 0x88) && b[t] === (PAWN | (by << 3))) return true;
+      const kn = KNIGHT | (by << 3);
+      for (let i = 0; i < 8; i++) { t = sq + KN_OFF[i]; if (!(t & 0x88) && b[t] === kn) return true; }
+      const kg = KING | (by << 3);
+      for (let i = 0; i < 8; i++) { t = sq + QU_OFF[i]; if (!(t & 0x88) && b[t] === kg) return true; }
+      const bq = QUEEN | (by << 3), bq2 = BISHOP | (by << 3), rq = ROOK | (by << 3);
+      for (let i = 0; i < 4; i++) {
+        const d = BI_OFF[i]; t = sq + d;
+        while (!(t & 0x88)) { const p = b[t]; if (p) { if (p === bq || p === bq2) return true; break; } t += d; }
+      }
+      for (let i = 0; i < 4; i++) {
+        const d = RO_OFF[i]; t = sq + d;
+        while (!(t & 0x88)) { const p = b[t]; if (p) { if (p === bq || p === rq) return true; break; } t += d; }
+      }
+      return false;
+    }
+
+    inCheck(color) {
+      if (color === undefined) color = this.side;
+      return this.attacked(this.kingSq[color], color ^ 1);
+    }
+
+    insufficientMaterial() {
+      let minors = 0, knights = 0, light = 0, dark = 0;
+      for (let sq = 0; sq < 128; sq++) {
+        if (sq & 0x88) continue;
+        const p = this.b[sq]; if (!p) continue;
+        const t = p & 7;
+        if (t === KING) continue;
+        if (t === PAWN || t === ROOK || t === QUEEN) return false;
+        minors++;
+        if (t === KNIGHT) knights++;
+        else { if ((((sq >> 4) + (sq & 7)) & 1) === 0) dark++; else light++; }
+      }
+      if (minors <= 1) return true;                 // K vs K, K+N vs K, K+B vs K
+      if (knights === 0 && (light === 0 || dark === 0)) return true; // all bishops on one square colour
+      return false;
+    }
+
+    /* ---------------- make / unmake ---------------- */
+    make(m) {
+      const b = this.b;
+      const from = m & 127, to = (m >> 7) & 127, promo = (m >> 14) & 7, flag = (m >> 17) & 7;
+      const piece = b[from], color = piece >> 3, type = piece & 7, them = color ^ 1;
+      const ply = this.ply;
+      let capSq = -1, capPiece = 0;
+      if (flag === F_EP) { capSq = to + (color === WHITE ? -16 : 16); capPiece = b[capSq]; }
+      else if (flag === F_CAPTURE) { capSq = to; capPiece = b[to]; }
+      this.uCap[ply] = capPiece; this.uCapSq[ply] = capSq;
+      this.uCastling[ply] = this.castling; this.uEp[ply] = this.ep; this.uHalf[ply] = this.half;
+
+      let h1 = this.h1, h2 = this.h2;
+      if (this.ep >= 0) { const f = this.ep & 7; h1 ^= ZE1[f]; h2 ^= ZE2[f]; }
+      h1 ^= ZC1[this.castling]; h2 ^= ZC2[this.castling];
+      h1 ^= ZS1; h2 ^= ZS2;
+
+      let k = piece * 128 + from; h1 ^= ZP1[k]; h2 ^= ZP2[k];
+      k = piece * 128 + to; h1 ^= ZP1[k]; h2 ^= ZP2[k];
+      b[from] = 0;
+      if (capPiece) {
+        k = capPiece * 128 + capSq; h1 ^= ZP1[k]; h2 ^= ZP2[k];
+        b[capSq] = 0;
+      }
+      b[to] = piece;
+      if (promo) {
+        const np = promo | (color << 3);
+        k = piece * 128 + to; h1 ^= ZP1[k]; h2 ^= ZP2[k];
+        k = np * 128 + to; h1 ^= ZP1[k]; h2 ^= ZP2[k];
+        b[to] = np;
+      }
+      if (flag === F_KCASTLE) {
+        const rf = from + 3, rt = from + 1, rp = ROOK | (color << 3);
+        b[rf] = 0; b[rt] = rp;
+        k = rp * 128 + rf; h1 ^= ZP1[k]; h2 ^= ZP2[k];
+        k = rp * 128 + rt; h1 ^= ZP1[k]; h2 ^= ZP2[k];
+      } else if (flag === F_QCASTLE) {
+        const rf = from - 4, rt = from - 1, rp = ROOK | (color << 3);
+        b[rf] = 0; b[rt] = rp;
+        k = rp * 128 + rf; h1 ^= ZP1[k]; h2 ^= ZP2[k];
+        k = rp * 128 + rt; h1 ^= ZP1[k]; h2 ^= ZP2[k];
+      }
+      if (type === KING) this.kingSq[color] = to;
+
+      let cr = this.castling;
+      if (type === KING) cr &= color === WHITE ? ~3 : ~12;
+      if (from === 0 || to === 0) cr &= ~2;
+      if (from === 7 || to === 7) cr &= ~1;
+      if (from === 112 || to === 112) cr &= ~8;
+      if (from === 119 || to === 119) cr &= ~4;
+      this.castling = cr;
+      h1 ^= ZC1[cr]; h2 ^= ZC2[cr];
+
+      if (flag === F_DOUBLE) {
+        this.ep = from + (color === WHITE ? 16 : -16);
+        const f = this.ep & 7; h1 ^= ZE1[f]; h2 ^= ZE2[f];
+      } else this.ep = -1;
+
+      this.half = (type === PAWN || capPiece) ? 0 : this.half + 1;
+      if (color === BLACK) this.fullmove++;
+      this.side = them;
+      this.h1 = h1 >>> 0; this.h2 = h2 >>> 0;
+      this.ply = ply + 1;
+      this.pushKey();
+    }
+
+    unmake(m) {
+      const b = this.b;
+      const from = m & 127, to = (m >> 7) & 127, promo = (m >> 14) & 7, flag = (m >> 17) & 7;
+      const ply = this.ply - 1;
+      const movedNow = b[to];
+      const color = movedNow >> 3;
+      const piece = promo ? (PAWN | (color << 3)) : movedNow;
+      const type = piece & 7;
+      const capPiece = this.uCap[ply], capSq = this.uCapSq[ply];
+
+      b[from] = piece; b[to] = 0;
+      if (capPiece) b[capSq] = capPiece;
+      if (flag === F_KCASTLE) {
+        const rp = ROOK | (color << 3);
+        b[from + 1] = 0; b[from + 3] = rp;
+      } else if (flag === F_QCASTLE) {
+        const rp = ROOK | (color << 3);
+        b[from - 1] = 0; b[from - 4] = rp;
+      }
+      if (type === KING) this.kingSq[color] = from;
+      this.castling = this.uCastling[ply];
+      this.ep = this.uEp[ply];
+      this.half = this.uHalf[ply];
+      if (color === BLACK) this.fullmove--;
+      this.side = color;
+      this.ply = ply;
+      this.histLen--;
+      this.h1 = this.hist1[this.histLen - 1];
+      this.h2 = this.hist2[this.histLen - 1];
+    }
+
+    /* ---------------- move generation ---------------- */
+    gen(out, capsOnly) {
+      const b = this.b, us = this.side, them = us ^ 1, ep = this.ep;
+      const them8 = them << 3;
+      let n = 0;
+      for (let rank = 0; rank < 8; rank++) {
+        for (let file = 0; file < 8; file++) {
+          const sq = (rank << 4) | file, p = b[sq];
+          if (!p || (p >> 3) !== us) continue;
+          const type = p & 7;
+          if (type === PAWN) {
+            const fwd = us === WHITE ? 16 : -16;
+            const promoRank = us === WHITE ? 6 : 1;
+            const startRank = us === WHITE ? 1 : 6;
+            const one = sq + fwd;
+            if (b[one] === 0) {
+              if (rank === promoRank) {
+                out[n++] = mkMove(sq, one, QUEEN, F_QUIET);
+                out[n++] = mkMove(sq, one, ROOK, F_QUIET);
+                out[n++] = mkMove(sq, one, BISHOP, F_QUIET);
+                out[n++] = mkMove(sq, one, KNIGHT, F_QUIET);
+              } else {
+                if (!capsOnly) out[n++] = mkMove(sq, one, 0, F_QUIET);
+                if (rank === startRank && b[sq + 2 * fwd] === 0) out[n++] = mkMove(sq, sq + 2 * fwd, 0, F_DOUBLE);
+              }
+            }
+            const d1 = fwd - 1, d2 = fwd + 1;
+            for (let di = 0; di < 2; di++) {
+              const t = sq + (di ? d2 : d1);
+              if (t & 0x88) continue;
+              const tp = b[t];
+              if (tp) {
+                if ((tp >> 3) === them) {
+                  if (rank === promoRank) {
+                    out[n++] = mkMove(sq, t, QUEEN, F_CAPTURE);
+                    out[n++] = mkMove(sq, t, ROOK, F_CAPTURE);
+                    out[n++] = mkMove(sq, t, BISHOP, F_CAPTURE);
+                    out[n++] = mkMove(sq, t, KNIGHT, F_CAPTURE);
+                  } else out[n++] = mkMove(sq, t, 0, F_CAPTURE);
+                }
+              } else if (t === ep && ep >= 0) out[n++] = mkMove(sq, t, 0, F_EP);
+            }
+          } else if (type === KNIGHT) {
+            for (let i = 0; i < 8; i++) {
+              const t = sq + KN_OFF[i];
+              if (t & 0x88) continue;
+              const tp = b[t];
+              if (!tp) { if (!capsOnly) out[n++] = mkMove(sq, t, 0, F_QUIET); }
+              else if ((tp >> 3) === them) out[n++] = mkMove(sq, t, 0, F_CAPTURE);
+            }
+          } else if (type === KING) {
+            for (let i = 0; i < 8; i++) {
+              const t = sq + QU_OFF[i];
+              if (t & 0x88) continue;
+              const tp = b[t];
+              if (!tp) { if (!capsOnly) out[n++] = mkMove(sq, t, 0, F_QUIET); }
+              else if ((tp >> 3) === them) out[n++] = mkMove(sq, t, 0, F_CAPTURE);
+            }
+            if (!capsOnly) {
+              if (us === WHITE) {
+                if ((this.castling & 1) && b[5] === 0 && b[6] === 0 && b[7] === ROOK && b[4] === KING &&
+                    !this.attacked(4, BLACK) && !this.attacked(5, BLACK)) out[n++] = mkMove(4, 6, 0, F_KCASTLE);
+                if ((this.castling & 2) && b[1] === 0 && b[2] === 0 && b[3] === 0 && b[0] === ROOK && b[4] === KING &&
+                    !this.attacked(4, BLACK) && !this.attacked(3, BLACK) && !this.attacked(2, BLACK)) out[n++] = mkMove(4, 2, 0, F_QCASTLE);
+              } else {
+                if ((this.castling & 4) && b[117] === 0 && b[118] === 0 && b[119] === 12 && b[116] === 14 &&
+                    !this.attacked(116, WHITE) && !this.attacked(117, WHITE)) out[n++] = mkMove(116, 118, 0, F_KCASTLE);
+                if ((this.castling & 8) && b[113] === 0 && b[114] === 0 && b[115] === 0 && b[112] === 12 && b[116] === 14 &&
+                    !this.attacked(116, WHITE) && !this.attacked(115, WHITE) && !this.attacked(114, WHITE)) out[n++] = mkMove(116, 114, 0, F_QCASTLE);
+              }
+            }
+          } else {
+            const offs = type === BISHOP ? BI_OFF : type === ROOK ? RO_OFF : QU_OFF;
+            const cnt = (type === BISHOP || type === ROOK) ? 4 : 8;
+            for (let i = 0; i < cnt; i++) {
+              const d = offs[i];
+              let t = sq + d;
+              while (!(t & 0x88)) {
+                const tp = b[t];
+                if (!tp) { if (!capsOnly) out[n++] = mkMove(sq, t, 0, F_QUIET); }
+                else { if ((tp >> 3) === them) out[n++] = mkMove(sq, t, 0, F_CAPTURE); break; }
+                t += d;
+              }
+            }
+          }
+        }
+      }
+      return n;
+    }
+
+    legalMoves() {
+      const out = this.buf(this.ply);
+      const n = this.gen(out, false);
+      const us = this.side;
+      const res = [];
+      for (let i = 0; i < n; i++) {
+        const m = out[i];
+        this.make(m);
+        if (!this.attacked(this.kingSq[us], us ^ 1)) res.push(m);
+        this.unmake(m);
+      }
+      return res;
+    }
+
+    perft(depth) {
+      if (depth <= 0) return 1;
+      const out = this.buf(this.ply);
+      const n = this.gen(out, false);
+      const us = this.side;
+      let total = 0;
+      for (let i = 0; i < n; i++) {
+        const m = out[i];
+        this.make(m);
+        if (!this.attacked(this.kingSq[us], us ^ 1)) total += depth === 1 ? 1 : this.perft(depth - 1);
+        this.unmake(m);
+      }
+      return total;
+    }
+
+    /* ---------------- notation ---------------- */
+    moveToUci(m) {
+      const promo = (m >> 14) & 7;
+      return sqName(m & 127) + sqName((m >> 7) & 127) + (promo ? "nbrq"[promo - 2] : "");
+    }
+
+    uciToMove(uci) {
+      if (!/^[a-h][1-8][a-h][1-8][nbrq]?$/.test(uci)) return 0;
+      const from = nameSq(uci.slice(0, 2)), to = nameSq(uci.slice(2, 4));
+      const promoChar = uci.length === 5 ? uci[4] : "";
+      const moves = this.legalMoves();
+      for (let i = 0; i < moves.length; i++) {
+        const m = moves[i];
+        if ((m & 127) !== from || ((m >> 7) & 127) !== to) continue;
+        const promo = (m >> 14) & 7;
+        if (promoChar) { if (promo && "nbrq"[promo - 2] === promoChar) return m; }
+        else if (!promo) return m;
+      }
+      return 0;
+    }
+
+    san(m) {
+      const from = m & 127, to = (m >> 7) & 127, promo = (m >> 14) & 7, flag = (m >> 17) & 7;
+      const p = this.b[from];
+      if (!p) return "?";
+      const type = p & 7, color = p >> 3;
+      let s;
+      if (flag === F_KCASTLE) s = "O-O";
+      else if (flag === F_QCASTLE) s = "O-O-O";
+      else if (type === PAWN) {
+        s = "";
+        if (flag === F_CAPTURE || flag === F_EP) s += "abcdefgh"[from & 7] + "x";
+        s += sqName(to);
+        if (promo) s += "=" + "NBRQ"[promo - 2];
+      } else {
+        s = "PNBRQK"[type - 1];
+        let ambig = 0, sameFile = false, sameRank = false;
+        const lm = this.legalMoves();
+        for (let i = 0; i < lm.length; i++) {
+          const x = lm[i];
+          if (x === m) continue;
+          const xf = x & 127, xt = (x >> 7) & 127;
+          if (xt !== to || xf === from) continue;
+          const xp = this.b[xf];
+          if ((xp & 7) !== type || (xp >> 3) !== color) continue;
+          ambig++;
+          if ((xf & 7) === (from & 7)) sameFile = true;
+          if ((xf >> 4) === (from >> 4)) sameRank = true;
+        }
+        if (ambig) {
+          if (!sameFile) s += "abcdefgh"[from & 7];
+          else if (!sameRank) s += (1 + (from >> 4));
+          else s += sqName(from);
+        }
+        if (flag === F_CAPTURE) s += "x";
+        s += sqName(to);
+      }
+      this.make(m);
+      const chk = this.inCheck();
+      if (chk) s += this.legalMoves().length ? "+" : "#";
+      this.unmake(m);
+      return s;
+    }
+
+    /* ---------------- evaluation ---------------- */
+    evalWhite() {
+      const b = this.b;
+      let score = 0, npm = 0, wK = -1, bK = -1, wB = 0, bB = 0;
+      const wpf = [0, 0, 0, 0, 0, 0, 0, 0], bpf = [0, 0, 0, 0, 0, 0, 0, 0];
+      for (let rank = 0; rank < 8; rank++) {
+        for (let file = 0; file < 8; file++) {
+          const sq = (rank << 4) | file, p = b[sq];
+          if (!p) continue;
+          const type = p & 7, col = p >> 3;
+          const idx = col === WHITE ? (((7 - rank) << 3) | file) : ((rank << 3) | file);
+          let v;
+          if (type === PAWN) { v = 100 + PST_PAWN[idx]; if (col === WHITE) wpf[file]++; else bpf[file]++; }
+          else if (type === KNIGHT) { v = 320 + PST_KNIGHT[idx]; npm += 320; }
+          else if (type === BISHOP) { v = 330 + PST_BISHOP[idx]; npm += 330; if (col === WHITE) wB++; else bB++; }
+          else if (type === ROOK) { v = 500 + PST_ROOK[idx]; npm += 500; }
+          else if (type === QUEEN) { v = 900 + PST_QUEEN[idx]; npm += 900; }
+          else { if (col === WHITE) wK = sq; else bK = sq; continue; }
+          if (col === WHITE) score += v; else score -= v;
+        }
+      }
+      const KGT = npm < 2400 ? PST_KING_EG : PST_KING_MG;
+      score += KGT[(((7 - (wK >> 4)) << 3) | (wK & 7))];
+      score -= KGT[(((bK >> 4) << 3) | (bK & 7))];
+      if (wB >= 2) score += 30;
+      if (bB >= 2) score -= 30;
+      for (let f = 0; f < 8; f++) {
+        if (wpf[f] > 1) score -= 12 * (wpf[f] - 1);
+        if (bpf[f] > 1) score += 12 * (bpf[f] - 1);
+      }
+      return score;
+    }
+
+    evaluate() { const s = this.evalWhite(); if (s === 0) return 0; return this.side === WHITE ? s : -s; }
+
+    /* ---------------- search ---------------- */
+    makeCtx(timeMs) {
+      return {
+        nodes: 0, timeUp: false,
+        deadline: timeMs > 0 ? Date.now() + timeMs : Infinity,
+        pvLen: new Int32Array(MAXPLY),
+        pv: new Int32Array(MAXPLY * MAXPLY),
+        killer: new Int32Array(MAXPLY * 2),
+        hist: new Int32Array(16 * 128),
+        mb: new Int32Array(MAXPLY * 256),
+        sc: new Int32Array(MAXPLY * 256)
+      };
+    }
+
+    quiesce(alpha, beta, ply, ctx) {
+      if (((ctx.nodes++) & 2047) === 0 && Date.now() > ctx.deadline) ctx.timeUp = true;
+      if (ctx.timeUp) return 0;
+      if (ply >= MAXPLY - 2) return this.evaluate();
+      const inChk = this.inCheck();
+      let best;
+      if (!inChk) {
+        const stand = this.evaluate();
+        if (stand >= beta) return stand;
+        if (stand > alpha) alpha = stand;
+        best = stand;
+      } else best = -INF;
+      const pb = this.buf(ply);
+      const n = this.gen(pb, !inChk);
+      const base = ply * 256, mb = ctx.mb, sc = ctx.sc;
+      const us = this.side;
+      let k = 0;
+      for (let i = 0; i < n; i++) {
+        const m = pb[i];
+        const to = (m >> 7) & 127, promo = (m >> 14) & 7, fl = (m >> 17) & 7;
+        const aType = this.b[m & 127] & 7;
+        const vType = fl === F_EP ? PAWN : fl === F_CAPTURE ? (this.b[to] & 7) : 0;
+        this.make(m);
+        if (!this.attacked(this.kingSq[us], us ^ 1)) {
+          let s = vType ? 1000000 + VALUE[vType] * 10 - VALUE[aType] : 0;
+          if (promo) s += 900000 + VALUE[promo] * 10;
+          mb[base + k] = m; sc[base + k] = s; k++;
+        }
+        this.unmake(m);
+      }
+      if (inChk && k === 0) return -MATE + ply;
+      for (let i = 1; i < k; i++) {
+        const mv = mb[base + i], sv = sc[base + i];
+        let j = i - 1;
+        while (j >= 0 && sc[base + j] < sv) { mb[base + j + 1] = mb[base + j]; sc[base + j + 1] = sc[base + j]; j--; }
+        mb[base + j + 1] = mv; sc[base + j + 1] = sv;
+      }
+      for (let i = 0; i < k; i++) {
+        const m = mb[base + i];
+        this.make(m);
+        const s = -this.quiesce(-beta, -alpha, ply + 1, ctx);
+        this.unmake(m);
+        if (ctx.timeUp) return 0;
+        if (s > best) {
+          best = s;
+          if (s > alpha) { alpha = s; if (alpha >= beta) break; }
+        }
+      }
+      return best;
+    }
+
+    negamax(depth, alpha, beta, ply, ctx) {
+      if (((ctx.nodes++) & 2047) === 0 && Date.now() > ctx.deadline) ctx.timeUp = true;
+      if (ctx.timeUp) return 0;
+      if (ply >= MAXPLY - 2) return this.evaluate();
+      if (ply > 0) {
+        if (this.half >= 100) return 0;
+        if (this.repCount() >= 2) return 0;
+        if (this.insufficientMaterial()) return 0;
+      }
+      if (depth <= 0) return this.quiesce(alpha, beta, ply, ctx);
+
+      ctx.pvLen[ply] = 0;
+      const ttI = this.h1 & TT_MASK;
+      let ttMove = 0;
+      if (TT_FL[ttI] !== 0 && TT_K1[ttI] === (this.h1 | 0) && TT_K2[ttI] === (this.h2 | 0)) {
+        ttMove = TT_MV[ttI];
+        if (ply > 0 && TT_DP[ttI] >= depth) {
+          let s = TT_SC[ttI];
+          if (s > MATE - 1000) s -= ply; else if (s < -MATE + 1000) s += ply;
+          const f = TT_FL[ttI];
+          if (f === TT_EXACT) return s;
+          if (f === TT_BETA && s >= beta) return s;
+          if (f === TT_ALPHA && s <= alpha) return s;
+        }
+      }
+
+      const inChk = this.inCheck();
+      const pb = this.buf(ply);
+      const n = this.gen(pb, false);
+      const us = this.side;
+      const base = ply * 256, mb = ctx.mb, sc = ctx.sc;
+      let k = 0;
+      for (let i = 0; i < n; i++) {
+        const m = pb[i];
+        const from = m & 127, to = (m >> 7) & 127, promo = (m >> 14) & 7, fl = (m >> 17) & 7;
+        const aType = this.b[from] & 7;
+        const capType = fl === F_EP ? PAWN : fl === F_CAPTURE ? (this.b[to] & 7) : 0;
+        this.make(m);
+        if (!this.attacked(this.kingSq[us], us ^ 1)) {
+          let s;
+          if (m === ttMove) s = 20000000;
+          else if (capType) s = 1000000 + VALUE[capType] * 10 - VALUE[aType] + (promo ? 500 : 0);
+          else if (promo) s = 900000 + VALUE[promo] * 10;
+          else if (ctx.killer[ply * 2] === m) s = 800000;
+          else if (ctx.killer[ply * 2 + 1] === m) s = 790000;
+          else s = ctx.hist[(this.b[from] & 15) * 128 + to];
+          mb[base + k] = m; sc[base + k] = s; k++;
+        }
+        this.unmake(m);
+      }
+
+      if (k === 0) {
+        const sc0 = inChk ? -MATE + ply : 0;
+        TT_K1[ttI] = this.h1 | 0; TT_K2[ttI] = this.h2 | 0; TT_MV[ttI] = 0;
+        TT_SC[ttI] = inChk ? -MATE : 0;
+        TT_DP[ttI] = depth; TT_FL[ttI] = TT_EXACT;
+        return sc0;
+      }
+
+      for (let i = 1; i < k; i++) {
+        const mv = mb[base + i], sv = sc[base + i];
+        let j = i - 1;
+        while (j >= 0 && sc[base + j] < sv) { mb[base + j + 1] = mb[base + j]; sc[base + j + 1] = sc[base + j]; j--; }
+        mb[base + j + 1] = mv; sc[base + j + 1] = sv;
+      }
+
+      let best = -INF, bestMove = 0, flag = TT_ALPHA;
+      for (let i = 0; i < k; i++) {
+        const m = mb[base + i];
+        const moverType = this.b[m & 127] & 15;
+        this.make(m);
+        let s;
+        if (i === 0) s = -this.negamax(depth - 1, -beta, -alpha, ply + 1, ctx);
+        else {
+          s = -this.negamax(depth - 1, -alpha - 1, -alpha, ply + 1, ctx);
+          if (s > alpha && s < beta) s = -this.negamax(depth - 1, -beta, -alpha, ply + 1, ctx);
+        }
+        this.unmake(m);
+        if (ctx.timeUp) return 0;
+        if (s > best) {
+          best = s; bestMove = m;
+          if (s > alpha) {
+            alpha = s; flag = TT_EXACT;
+            const cl = ctx.pvLen[ply + 1];
+            ctx.pv[ply * MAXPLY] = m;
+            for (let j = 0; j < cl && j < MAXPLY - 1; j++) ctx.pv[ply * MAXPLY + 1 + j] = ctx.pv[(ply + 1) * MAXPLY + j];
+            ctx.pvLen[ply] = cl + 1;
+            if (alpha >= beta) {
+              flag = TT_BETA;
+              if (!this.isCaptureMove(m)) {
+                if (ctx.killer[ply * 2] !== m) { ctx.killer[ply * 2 + 1] = ctx.killer[ply * 2]; ctx.killer[ply * 2] = m; }
+                const hI = moverType * 128 + ((m >> 7) & 127);
+                ctx.hist[hI] += depth * depth;
+                if (ctx.hist[hI] > 500000) { for (let z = 0; z < ctx.hist.length; z++) ctx.hist[z] >>= 1; }
+              }
+              break;
+            }
+          }
+        }
+      }
+      TT_K1[ttI] = this.h1 | 0; TT_K2[ttI] = this.h2 | 0; TT_MV[ttI] = bestMove;
+      let stored = best;
+      if (stored > MATE - 1000) stored += ply; else if (stored < -MATE + 1000) stored -= ply;
+      TT_SC[ttI] = stored; TT_DP[ttI] = depth; TT_FL[ttI] = flag;
+      return best;
+    }
+
+    isCaptureMove(m) {
+      const fl = (m >> 17) & 7;
+      return fl === F_CAPTURE || fl === F_EP;
+    }
+
+    /* walk the transposition table from the root to rebuild a full principal variation */
+    pvFromTT(firstMove, maxLen) {
+      const out = [];
+      if (!firstMove) return out;
+      const made = [];
+      const seen = { };
+      let m = firstMove;
+      const lim = maxLen || 24;
+      for (let i = 0; i < lim; i++) {
+        out.push(m);
+        this.make(m);
+        made.push(m);
+        const k = this.h1 + ":" + this.h2;
+        if (seen[k]) break;
+        seen[k] = 1;
+        const ttI = this.h1 & TT_MASK;
+        let next = 0;
+        if (TT_FL[ttI] !== 0 && TT_K1[ttI] === (this.h1 | 0) && TT_K2[ttI] === (this.h2 | 0)) {
+          const tm = TT_MV[ttI];
+          if (tm) {
+            const lm = this.legalMoves();
+            for (let z = 0; z < lm.length; z++) if (lm[z] === tm) { next = tm; break; }
+          }
+        }
+        if (!next) break;
+        m = next;
+      }
+      for (let i = made.length - 1; i >= 0; i--) this.unmake(made[i]);
+      return out;
+    }
+
+    mateInOf(score) {
+      if (score > MATE - 1000) return Math.ceil((MATE - score) / 2);
+      if (score < -MATE + 1000) return -Math.ceil((MATE + score) / 2);
+      return 0;
+    }
+
+    /* searchBest: iterative deepening; onInfo called after each completed depth */
+    searchBest(opts) {
+      opts = opts || {};
+      const maxDepth = Math.min(opts.maxDepth || 4, MAXPLY - 4);
+      const timeMs = opts.timeMs || 0;
+      const onInfo = opts.onInfo || null;
+      const ctx = this.makeCtx(timeMs);
+      const t0 = Date.now();
+      const roots = this.legalMoves();
+      const rootCount = roots.length;
+      if (rootCount === 0) {
+        const mated = this.inCheck();
+        return { bestMove: 0, bestUci: null, bestSan: null, score: mated ? -MATE : 0, mateIn: 0,
+          depth: 0, nodes: 0, nps: 0, timeMs: 0, pv: [], legal: 0, rootScores: [], mated, stalemate: !mated };
+      }
+      let ordered = roots.slice();
+      let bestMove = ordered[0], bestScore = 0, completed = 0, finalPv = [], finalRootScores = [];
+      let totalNodes = 0;
+      for (let d = 1; d <= maxDepth; d++) {
+        ctx.nodes = 0; ctx.timeUp = false;
+        ctx.killer.fill(0);
+        ctx.pvLen.fill(0);
+        let alpha = -INF;
+        let localBest = 0, localScore = -INF, rootScores = [], aborted = false;
+        for (let i = 0; i < ordered.length; i++) {
+          const m = ordered[i];
+          this.make(m);
+          let s;
+          if (i === 0) s = -this.negamax(d - 1, -INF, -alpha, 1, ctx);
+          else {
+            s = -this.negamax(d - 1, -alpha - 1, -alpha, 1, ctx);
+            if (s > alpha) s = -this.negamax(d - 1, -INF, -alpha, 1, ctx);
+          }
+          this.unmake(m);
+          if (ctx.timeUp) { aborted = true; break; }
+          rootScores.push({ move: m, score: s });
+          if (s > localScore) { localScore = s; localBest = m; if (s > alpha) alpha = s; }
+        }
+        totalNodes += ctx.nodes;
+        if (aborted) break;
+        completed = d; bestMove = localBest; bestScore = localScore;
+        finalRootScores = rootScores;
+        finalPv = this.pvFromTT(bestMove, 20);
+        const idx = ordered.indexOf(bestMove);
+        if (idx > 0) { ordered.splice(idx, 1); ordered.unshift(bestMove); }
+        const elapsed = Math.max(1, Date.now() - t0);
+        const info = {
+          depth: d, score: bestScore, mateIn: this.mateInOf(bestScore), nodes: totalNodes,
+          timeMs: elapsed, nps: Math.round(totalNodes / elapsed * 1000),
+          pv: finalPv.map((x) => this.moveToUci(x))
+        };
+        if (onInfo) onInfo(info);
+        if (Math.abs(bestScore) > MATE - 1000) break;
+        if (timeMs > 0 && Date.now() - t0 > timeMs) break;
+      }
+      const elapsed = Math.max(1, Date.now() - t0);
+      return {
+        bestMove, bestUci: this.moveToUci(bestMove), bestSan: this.san(bestMove), score: bestScore,
+        mateIn: this.mateInOf(bestScore), depth: completed, nodes: totalNodes,
+        nps: Math.round(totalNodes / elapsed * 1000), timeMs: elapsed,
+        pv: finalPv.map((x) => this.moveToUci(x)), legal: rootCount, rootScores: finalRootScores,
+        mated: false, stalemate: false
+      };
+    }
+  }
+
+  /* ---------------- convenience wrappers ---------------- */
+  function parseFen(fen) { return new Position(fen); }
+  function startpos() { return new Position(START_FEN); }
+  function perftFen(fen, depth) { return new Position(fen).perft(depth); }
+  function searchDepth(fen, depth, priorKeys) {
+    const pos = new Position(fen);
+    if (priorKeys) pos.setPrior(priorKeys);
+    return pos.searchBest({ maxDepth: depth, timeMs: 0 });
+  }
+  function moveToSan(fen, uci) { const p = new Position(fen); const m = p.uciToMove(uci); return m ? p.san(m) : null; }
+  function uciToSan(fen, uci) { return moveToSan(fen, uci); }
+  function keyOf(fen) { const p = new Position(fen); return [p.h1, p.h2]; }
+  function pvSan(fen, pv) {
+    const p = new Position(fen);
+    const out = [];
+    for (let i = 0; i < pv.length; i++) {
+      const m = p.uciToMove(pv[i]);
+      if (!m) break;
+      out.push(p.san(m));
+      p.make(m);
+    }
+    return out;
+  }
+  function perftSuiteRun(id, depth, onDepth) {
+    const e = PERFT_SUITE.find((x) => x.id === id);
+    if (!e) throw new Error("unknown perft preset " + id);
+    const pos = new Position(e.fen);
+    const rows = [];
+    for (let d = 1; d <= Math.min(depth, e.expected.length); d++) {
+      const t0 = Date.now();
+      const got = pos.perft(d);
+      const row = { depth: d, got, expected: e.expected[d - 1], ok: got === e.expected[d - 1], ms: Date.now() - t0 };
+      rows.push(row);
+      if (onDepth) onDepth(row);
+    }
+    return rows;
+  }
+
+  const PERFT_SUITE = [
+    { id: "start", name: "Initial position", fen: START_FEN, expected: [20, 400, 8902, 197281, 4865609], maxDepth: 5 },
+    { id: "kiwipete", name: "Kiwipete", fen: "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1", expected: [48, 2039, 97862, 4085603], maxDepth: 4 },
+    { id: "pos3", name: "Endgame (position 3)", fen: "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1", expected: [14, 191, 2812, 43238, 674624], maxDepth: 5 },
+    { id: "pos4", name: "Promotions (position 4)", fen: "r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1", expected: [6, 264, 9467, 422333, 15833292], maxDepth: 4 },
+    { id: "pos5", name: "Position 5", fen: "rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8", expected: [44, 1486, 62379, 2103487], maxDepth: 4 },
+    { id: "pos6", name: "Position 6", fen: "r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - - 0 10", expected: [46, 2079, 89890, 3894594], maxDepth: 4 }
+  ];
+
+  return {
+    WHITE, BLACK, PAWN, KNIGHT, BISHOP, ROOK, QUEEN, KING,
+    F_QUIET, F_DOUBLE, F_KCASTLE, F_QCASTLE, F_CAPTURE, F_EP,
+    MATE, INF, MAXPLY, START_FEN, PERFT_SUITE,
+    Position, parseFen, startpos, perftFen, searchDepth, moveToSan, uciToSan, keyOf, pvSan,
+    perftSuiteRun, clearTT, sqName, nameSq, mkMove, mFrom, mTo, mPromo, mFlag
+  };
+}
+const Core = PerftCoreFactory();
+/* CORE-END */
+</script>
+
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const GLYPH = { 1: "\u265F", 2: "\u265E", 3: "\u265D", 4: "\u265C", 5: "\u265B", 6: "\u265A" };
+  const PIECE_NAME = { 1: "pawn", 2: "knight", 3: "bishop", 4: "rook", 5: "queen", 6: "king" };
+  const FILES = "abcdefgh";
+  const LS_KEY = "perft.v1";
+  const LEVELS = {
+    1: { name: "Novice", desc: "depth 2, sometimes slips", maxDepth: 2, timeMs: 0, jitter: 110 },
+    2: { name: "Club", desc: "up to 3 plies", maxDepth: 3, timeMs: 700, jitter: 0 },
+    3: { name: "Expert", desc: "about 1.4 s a move", maxDepth: 32, timeMs: 1400, jitter: 0 },
+    4: { name: "Maximum", desc: "about 3 s a move", maxDepth: 64, timeMs: 3000, jitter: 0 }
+  };
+
+  /* ---------------- worker glue (stringified into the Blob) ---------------- */
+  function PerftWorkerGlue() {
+    self.onmessage = function (ev) {
+      const msg = ev.data;
+      if (!msg) return;
+      if (msg.cmd === "search") {
+        try {
+          const pos = new Core.Position(msg.fen);
+          if (msg.prior && msg.prior.length) pos.setPrior(msg.prior);
+          const res = pos.searchBest({
+            maxDepth: msg.maxDepth || 4,
+            timeMs: msg.timeMs || 0,
+            onInfo: function (info) { self.postMessage({ type: "info", id: msg.id, info: info }); }
+          });
+          if (msg.jitter > 0 && res.rootScores && res.rootScores.length > 1) {
+            const floor = res.score - msg.jitter;
+            const pool = res.rootScores.filter(function (x) { return x.score >= floor || x.move === res.bestMove; });
+            const pick = pool[(Math.random() * pool.length) | 0];
+            if (pick && pick.move !== res.bestMove) {
+              res.bestSan = pos.san(pick.move);
+              res.bestMove = pick.move;
+              res.bestUci = pos.moveToUci(pick.move);
+            }
+          }
+          self.postMessage({ type: "bestmove", id: msg.id, res: res });
+        } catch (e) {
+          self.postMessage({ type: "error", id: msg.id, message: String((e && e.stack) || e) });
+        }
+      } else if (msg.cmd === "perft") {
+        try {
+          if (msg.preset === "current") {
+            const pos = new Core.Position(msg.fen);
+            for (let d = 1; d <= msg.depth; d++) {
+              const t0 = Date.now();
+              const got = pos.perft(d);
+              self.postMessage({ type: "perft-row", id: msg.id, row: { depth: d, got: got, expected: null, ok: null, ms: Date.now() - t0 } });
+            }
+            self.postMessage({ type: "perft-done", id: msg.id });
+          } else {
+            Core.perftSuiteRun(msg.preset, msg.depth, function (row) {
+              self.postMessage({ type: "perft-row", id: msg.id, row: row });
+            });
+            self.postMessage({ type: "perft-done", id: msg.id });
+          }
+        } catch (e) {
+          self.postMessage({ type: "error", id: msg.id, message: String((e && e.stack) || e) });
+        }
+      }
+    };
+  }
+
+  /* ---------------- state ---------------- */
+  const S = {
+    pos: null, startFen: Core.START_FEN, startSide: Core.WHITE,
+    moves: [], sans: [], legal: null,
+    human: Core.WHITE, level: 2, flipped: false,
+    thinking: false, sel: -1, targets: [], caps: {}, lastMove: null, result: null,
+    keyHistory: [], promo: null, info: null, infoFen: "", searchSide: Core.WHITE, job: 0
+  };
+  let worker = null, workerUrl = null, reqId = 0;
+  let perftBusy = false, perftJob = 0, perftT0 = 0, perftTotal = 0;
+
+  /* ---------------- worker ---------------- */
+  function workerSource() {
+    return '"use strict";\nconst Core = (' + PerftCoreFactory.toString() + ')();\n(' + PerftWorkerGlue.toString() + ')();\n';
+  }
+  function ensureWorker() {
+    if (worker) return worker;
+    workerUrl = URL.createObjectURL(new Blob([workerSource()], { type: "text/javascript" }));
+    worker = new Worker(workerUrl);
+    worker.onmessage = onWorkerMessage;
+    worker.onerror = function (e) {
+      console.error("worker error: " + (e && e.message ? e.message : e));
+    };
+    return worker;
+  }
+  function killWorker() {
+    if (worker) { try { worker.terminate(); } catch (e) {} worker = null; }
+    if (workerUrl) { try { URL.revokeObjectURL(workerUrl); } catch (e) {} workerUrl = null; }
+    S.job = 0; S.thinking = false;
+    if (perftBusy) { perftBusy = false; $("btnPerft").disabled = false; }
+  }
+
+  function onWorkerMessage(ev) {
+    const msg = ev.data;
+    if (!msg) return;
+    if (msg.type === "info") {
+      if (msg.id !== S.job) return;
+      S.info = msg.info;
+      renderEval();
+    } else if (msg.type === "bestmove") {
+      if (msg.id !== S.job) return;
+      S.thinking = false; S.job = 0;
+      const res = msg.res;
+      if (res && res.bestUci) {
+        const m = S.pos.uciToMove(res.bestUci);
+        if (m) playMove(m);
+        S.info = { depth: res.depth, score: res.score, mateIn: res.mateIn, nodes: res.nodes, nps: res.nps, timeMs: res.timeMs, pv: res.pv || [] };
+      }
+      render();
+    } else if (msg.type === "perft-row") {
+      if (!perftBusy || msg.id !== perftJob) return;
+      perftRow(msg.row);
+    } else if (msg.type === "perft-done") {
+      if (!perftBusy || msg.id !== perftJob) return;
+      perftDone();
+    } else if (msg.type === "error") {
+      console.error("worker: " + msg.message);
+    }
+  }
+
+  /* ---------------- game logic ---------------- */
+  function endStatus() {
+    const pos = S.pos;
+    if (pos.legalMoves().length === 0) return pos.inCheck() ? { kind: "mate", winner: pos.side ^ 1 } : { kind: "stalemate" };
+    if (pos.half >= 100) return { kind: "draw", why: "fifty-move rule" };
+    if (pos.repCount() >= 3) return { kind: "draw", why: "threefold repetition" };
+    if (pos.insufficientMaterial()) return { kind: "draw", why: "insufficient material" };
+    return null;
+  }
+
+  function engineSearch() {
+    if (S.result || S.thinking) return;
+    const pos = S.pos;
+    S.thinking = true;
+    S.info = null;
+    S.searchSide = pos.side;
+    S.infoFen = pos.fen();
+    const w = ensureWorker();
+    S.job = ++reqId;
+    const lv = LEVELS[S.level];
+    w.postMessage({ cmd: "search", id: S.job, fen: S.infoFen, prior: S.keyHistory, maxDepth: lv.maxDepth, timeMs: lv.timeMs, jitter: lv.jitter });
+    render();
+  }
+
+  function maybeEngineMove() {
+    if (!S.result && S.pos.side !== S.human && !S.thinking) engineSearch();
+  }
+
+  function playMove(m) {
+    const san = S.pos.san(m);
+    S.keyHistory.push([S.pos.h1, S.pos.h2]);
+    S.pos.make(m);
+    S.moves.push(S.pos.moveToUci(m));
+    S.sans.push(san);
+    S.lastMove = { from: m & 127, to: (m >> 7) & 127 };
+    S.sel = -1; S.targets = []; S.caps = {}; S.legal = null; S.promo = null;
+    S.result = endStatus();
+    S.info = null;
+    save();
+  }
+
+  function selectSquare(sq) {
+    S.legal = S.pos.legalMoves();
+    S.sel = sq;
+    S.targets = [];
+    S.caps = {};
+    const seen = {};
+    for (let i = 0; i < S.legal.length; i++) {
+      const m = S.legal[i];
+      if ((m & 127) !== sq) continue;
+      const to = (m >> 7) & 127;
+      if (!seen[to]) { seen[to] = 1; S.targets.push(to); }
+      const fl = (m >> 17) & 7;
+      if (fl === Core.F_CAPTURE || fl === Core.F_EP) S.caps[to] = 1;
+    }
+    S.promo = null;
+    render();
+  }
+
+  function onSquare(sq) {
+    if (S.thinking || perftBusyText()) return;
+    if (S.result) return;
+    if (S.pos.side !== S.human) return;
+    if (S.sel >= 0 && S.targets.indexOf(sq) >= 0) {
+      const cands = S.legal.filter((m) => (m & 127) === S.sel && ((m >> 7) & 127) === sq);
+      if (cands.length === 1) { humanMove(cands[0]); return; }
+      if (cands.length > 1) { S.promo = { from: S.sel, to: sq, options: cands }; render(); return; }
+    }
+    const p = S.pos.b[sq];
+    if (p && (p >> 3) === S.human) { selectSquare(sq); return; }
+    S.sel = -1; S.targets = []; S.caps = {}; S.legal = null; S.promo = null;
+    render();
+  }
+  function perftBusyText() { return false; }
+
+  function humanMove(m) {
+    playMove(m);
+    S.thinking = false;
+    render();
+    if (!S.result) maybeEngineMove();
+  }
+
+  function resetTo(startFen, moves, human, level, flipped) {
+    killWorker();
+    S.pos = new Core.Position(startFen);
+    S.startFen = startFen;
+    S.startSide = S.pos.side;
+    S.moves = []; S.sans = []; S.keyHistory = [];
+    S.lastMove = null; S.sel = -1; S.targets = []; S.caps = {}; S.legal = null; S.promo = null;
+    S.info = null; S.result = null; S.thinking = false;
+    S.human = human; S.level = level; S.flipped = flipped;
+    for (let i = 0; i < moves.length; i++) {
+      const m = S.pos.uciToMove(moves[i]);
+      if (!m) break;
+      const san = S.pos.san(m);
+      S.keyHistory.push([S.pos.h1, S.pos.h2]);
+      S.pos.make(m);
+      S.moves.push(S.pos.moveToUci(m));
+      S.sans.push(san);
+      S.lastMove = { from: m & 127, to: (m >> 7) & 127 };
+    }
+    S.result = endStatus();
+    save();
+    render();
+    maybeEngineMove();
+  }
+
+  function newGame(human) { resetTo(Core.START_FEN, [], human, S.level, false); }
+
+  function undo() {
+    if (S.thinking || !S.moves.length) return;
+    killWorker();
+    let k = S.moves.length - 1;
+    if (((S.startSide ^ (k % 2)) !== S.human)) k--;
+    if (k < 0) k = 0;
+    resetTo(S.startFen, S.moves.slice(0, k), S.human, S.level, S.flipped);
+  }
+
+  function toggleFlip() { S.flipped = !S.flipped; save(); render(); }
+
+  function applyFen(text) {
+    const t = (text || "").trim();
+    if (!t) { setFenMsg("Paste a FEN first."); return false; }
+    let p;
+    try { p = new Core.Position(t); }
+    catch (e) { setFenMsg("Not a valid FEN — " + e.message + "."); return false; }
+    resetTo(p.fen(), [], S.human, S.level, S.flipped);
+    const fb = $("fenBox");
+    fb.value = S.pos.fen();
+    if (fb.blur) fb.blur();
+    setFenMsg("Loaded position.");
+    return true;
+  }
+  function setFenMsg(t) { $("fenMsg").textContent = t; }
+
+  function copyFen() {
+    const text = S.pos.fen();
+    const fallback = () => {
+      const el = $("fenBox");
+      el.value = text; el.focus(); el.select();
+      setFenMsg("Selected — press Ctrl+C to copy.");
+    };
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => setFenMsg("Copied to clipboard."), fallback);
+      } else fallback();
+    } catch (e) { fallback(); }
+  }
+
+  function save() {
+    try {
+      localStorage.setItem(LS_KEY, JSON.stringify({ v: 1, startFen: S.startFen, moves: S.moves, human: S.human, level: S.level, flipped: S.flipped }));
+    } catch (e) {}
+  }
+  function load() {
+    try {
+      const raw = localStorage.getItem(LS_KEY);
+      if (!raw) return null;
+      const o = JSON.parse(raw);
+      if (!o || o.v !== 1) return null;
+      if (typeof o.startFen !== "string" || !Array.isArray(o.moves)) return null;
+      if (o.human !== 0 && o.human !== 1) return null;
+      if (!LEVELS[o.level]) return null;
+      if (typeof o.flipped !== "boolean") return null;
+      const pos = new Core.Position(o.startFen);
+      const moves = [];
+      for (let i = 0; i < o.moves.length && i < 600; i++) {
+        if (typeof o.moves[i] !== "string") return null;
+        const m = pos.uciToMove(o.moves[i]);
+        if (!m) return null;
+        pos.make(m);
+        moves.push(o.moves[i]);
+      }
+      return { startFen: o.startFen, moves: moves, human: o.human, level: o.level, flipped: o.flipped };
+    } catch (e) { return null; }
+  }
+
+  /* ---------------- rendering ---------------- */
+  function fmtInt(n) { return n == null ? "–" : String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
+  function fmtNps(n) { return n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1000 ? Math.round(n / 1000) + "k" : String(n); }
+
+  function renderBoard() {
+    const pos = S.pos;
+    const order = [];
+    for (let r = 7; r >= 0; r--) for (let f = 0; f < 8; f++) order.push((r << 4) | f);
+    if (S.flipped) order.reverse();
+    const chkSq = pos.inCheck() ? pos.kingSq[pos.side] : -1;
+    let cells = "";
+    for (let i = 0; i < order.length; i++) {
+      const sq = order[i], r = sq >> 4, f = sq & 7;
+      let cls = ((r + f) & 1) ? "sq lt" : "sq dk";
+      if (sq === S.sel) cls += " sel";
+      if (S.targets.indexOf(sq) >= 0) cls += S.caps[sq] ? " cap" : " target";
+      if (S.lastMove && (sq === S.lastMove.from || sq === S.lastMove.to)) cls += " last";
+      if (sq === chkSq) cls += " chk";
+      const p = pos.b[sq];
+      let inner = "";
+      if (r === 0) inner += '<span class="cf">' + FILES[f] + "</span>";
+      if (f === 0) inner += '<span class="cr">' + (r + 1) + "</span>";
+      if (p) inner += '<span class="piece ' + (p >> 3 ? "b" : "w") + '">' + GLYPH[p & 7] + "</span>";
+      const label = (p ? PIECE_NAME[p & 7] + " " : "") + FILES[f] + (r + 1) + (sq === S.sel ? ", selected" : "");
+      cells += '<button type="button" class="' + cls + '" data-sq="' + sq + '" aria-label="' + label + '">' + inner + "</button>";
+    }
+    $("board").innerHTML = cells;
+    $("board").classList.toggle("lock", S.thinking || !!S.result || pos.side !== S.human);
+  }
+
+  function renderMoves() {
+    const el = $("moveList");
+    if (!S.sans.length) {
+      el.innerHTML = '<li class="empty">No moves yet — you are up.</li>';
+    } else {
+      let html = "";
+      for (let i = 0; i < S.sans.length; i += 2) {
+        const n = (i / 2) + 1;
+        html += '<li><span class="mn">' + n + '.</span><span class="mv' + (i === S.sans.length - 1 ? " cur" : "") + '">' + S.sans[i] + "</span>";
+        if (S.sans[i + 1] !== undefined) html += '<span class="mv' + (i + 1 === S.sans.length - 1 ? " cur" : "") + '">' + S.sans[i + 1] + "</span>";
+        html += "</li>";
+      }
+      el.innerHTML = html;
+    }
+    const sc = $("moveScroll");
+    sc.scrollTop = sc.scrollHeight;
+  }
+
+  function renderEval() {
+    const info = S.info;
+    if (!info) {
+      $("evalText").textContent = S.thinking ? "…" : "0.00";
+      $("evalFill").style.width = "50%";
+      $("roDepth").textContent = "–"; $("roNodes").textContent = "–";
+      $("roNps").textContent = "–"; $("roTime").textContent = "–";
+      $("roPv").textContent = S.thinking ? "searching…" : "–";
+      return;
+    }
+    const white = S.searchSide === Core.WHITE;
+    const ws = white ? info.score : -info.score;
+    const wm = white ? info.mateIn : -info.mateIn;
+    const txt = wm ? ((wm > 0 ? "+" : "-") + "M" + Math.abs(wm)) : ((ws > 0 ? "+" : ws < 0 ? "-" : "") + (Math.abs(ws) / 100).toFixed(2));
+    $("evalText").textContent = txt;
+    const pct = wm ? (wm > 0 ? 100 : 0) : 100 / (1 + Math.exp(-ws / 400));
+    $("evalFill").style.width = Math.max(0, Math.min(100, pct)).toFixed(1) + "%";
+    $("roDepth").textContent = String(info.depth);
+    $("roNodes").textContent = fmtInt(info.nodes);
+    $("roNps").textContent = fmtNps(info.nps);
+    $("roTime").textContent = (info.timeMs / 1000).toFixed(1) + "s";
+    let pv = [];
+    try { pv = Core.pvSan(S.infoFen, info.pv || []); } catch (e) { pv = []; }
+    $("roPv").textContent = pv.length ? pv.join(" ") : "–";
+  }
+
+  function statusNow() {
+    const pos = S.pos;
+    if (S.result) {
+      if (S.result.kind === "mate") {
+        const w = S.result.winner === Core.WHITE ? "White" : "Black";
+        return { main: "Checkmate — " + w + " wins", sub: S.result.winner === S.human ? "You win." : "The engine wins." };
+      }
+      if (S.result.kind === "stalemate") return { main: "Stalemate — draw", sub: "No legal moves and no check." };
+      return { main: "Draw by " + S.result.why, sub: "Game over." };
+    }
+    const you = S.human === Core.WHITE ? "White" : "Black";
+    const lv = LEVELS[S.level].name;
+    if (S.thinking) return { main: "Engine is thinking…", sub: lv + " · " + you.toLowerCase() + " to move after this" };
+    if (pos.inCheck()) return { main: "Check — your move", sub: "You are " + you + " · " + lv };
+    return { main: pos.side === S.human ? "Your move" : "Engine to move", sub: "You are " + you + " · " + lv };
+  }
+
+  function render() {
+    renderBoard();
+    const st = statusNow();
+    $("status").textContent = st.main;
+    $("statusSub").textContent = st.sub;
+    renderMoves();
+    renderEval();
+    $("btnUndo").disabled = S.thinking || S.moves.length === 0;
+    $("selLevel").value = String(S.level);
+    const pb = $("promoBar");
+    if (S.promo) pb.removeAttribute("hidden"); else pb.setAttribute("hidden", "");
+    const fb = $("fenBox");
+    if (document.activeElement !== fb) fb.value = S.pos.fen();
+  }
+
+  /* ---------------- perft panel ---------------- */
+  function populatePerft() {
+    const sel = $("perftPreset");
+    let html = "";
+    for (let i = 0; i < Core.PERFT_SUITE.length; i++) {
+      const e = Core.PERFT_SUITE[i];
+      html += '<option value="' + e.id + '">' + e.name + "</option>";
+    }
+    html += '<option value="current">Current position (count only)</option>';
+    sel.innerHTML = html;
+    sel.value = "start";
+    syncPerftDepth();
+  }
+  function syncPerftDepth() {
+    const preset = $("perftPreset").value;
+    let maxD = 4;
+    for (let i = 0; i < Core.PERFT_SUITE.length; i++) if (Core.PERFT_SUITE[i].id === preset) maxD = Math.min(Core.PERFT_SUITE[i].maxDepth, 5);
+    const prev = +$("perftDepth").value || 0;
+    let html = "";
+    for (let d = 1; d <= maxD; d++) html += '<option value="' + d + '">' + d + (d === 1 ? " ply" : " plies") + "</option>";
+    $("perftDepth").innerHTML = html;
+    $("perftDepth").value = String(prev >= 1 && prev <= maxD ? prev : Math.min(3, maxD));
+  }
+  function perftRow(r) {
+    perftTotal += r.got;
+    const verdict = r.expected == null ? "COUNTED" : (r.ok ? "PASS" : "FAIL");
+    const tr = document.createElement("tr");
+    tr.dataset.depth = String(r.depth);
+    tr.dataset.expected = r.expected == null ? "" : String(r.expected);
+    tr.dataset.got = String(r.got);
+    tr.dataset.verdict = verdict;
+    if (verdict === "FAIL") tr.className = "bad"; else if (verdict === "PASS") tr.className = "ok";
+    const td = (t) => { const c = document.createElement("td"); c.textContent = t; return c; };
+    tr.appendChild(td(String(r.depth)));
+    tr.appendChild(td(r.expected == null ? "—" : fmtInt(r.expected)));
+    tr.appendChild(td(fmtInt(r.got)));
+    tr.appendChild(td(r.ms + " ms"));
+    tr.appendChild(td(verdict));
+    $("perftBody").appendChild(tr);
+    $("perftStatus").textContent = "depth " + r.depth + " · " + fmtInt(r.got) + " sequences · " + verdict;
+  }
+  function perftDone() {
+    perftBusy = false;
+    $("btnPerft").disabled = false;
+    const rows = Array.prototype.slice.call($("perftBody").children);
+    let bads = 0, passes = 0;
+    for (let i = 0; i < rows.length; i++) {
+      if (rows[i].dataset.verdict === "FAIL") bads++;
+      if (rows[i].dataset.verdict === "PASS") passes++;
+    }
+    const total = Date.now() - perftT0;
+    const nps = Math.round(perftTotal / Math.max(1, total) * 1000);
+    $("perftStatus").textContent = rows.length + " rows · " + fmtInt(perftTotal) + " sequences · " + (total / 1000).toFixed(2) + " s · " +
+      fmtNps(nps) + " sequences/s · " + (bads ? bads + " FAILED" : passes ? "all PASS" : "counted");
+  }
+  function startPerft() {
+    if (S.thinking || perftBusy) return;
+    const preset = $("perftPreset").value;
+    const depth = +$("perftDepth").value;
+    perftBusy = true;
+    perftJob = ++reqId;
+    perftT0 = Date.now();
+    perftTotal = 0;
+    $("perftBody").innerHTML = "";
+    $("perftStatus").textContent = "counting…";
+    $("btnPerft").disabled = true;
+    const w = ensureWorker();
+    w.postMessage({ cmd: "perft", id: perftJob, preset: preset, depth: depth, fen: S.pos.fen() });
+  }
+
+  /* ---------------- boot ---------------- */
+  function init() {
+    let lvHtml = "";
+    for (const k in LEVELS) lvHtml += '<option value="' + k + '">' + LEVELS[k].name + " — " + LEVELS[k].desc + "</option>";
+    $("selLevel").innerHTML = lvHtml;
+    $("selLevel").value = "2";
+    populatePerft();
+
+    $("board").addEventListener("click", function (e) {
+      const b = e.target.closest ? e.target.closest(".sq") : null;
+      if (b) onSquare(+b.dataset.sq);
+    });
+    $("promoBar").addEventListener("click", function (e) {
+      const b = e.target.closest ? e.target.closest("button[data-promo]") : null;
+      if (!b || !S.promo) return;
+      const want = +b.dataset.promo;
+      const m = S.promo.options.filter((x) => ((x >> 14) & 7) === want)[0];
+      if (m) humanMove(m);
+    });
+    $("btnNewWhite").addEventListener("click", () => newGame(Core.WHITE));
+    $("btnNewBlack").addEventListener("click", () => newGame(Core.BLACK));
+    $("btnUndo").addEventListener("click", undo);
+    $("btnFlip").addEventListener("click", toggleFlip);
+    $("selLevel").addEventListener("change", function (e) {
+      S.level = +e.target.value;
+      save();
+      render();
+      if (!S.thinking && !S.result && S.pos.side !== S.human) engineSearch();
+    });
+    $("btnLoadFen").addEventListener("click", () => applyFen($("fenBox").value));
+    $("btnCopyFen").addEventListener("click", copyFen);
+    $("fenBox").addEventListener("keydown", function (e) {
+      if (e.key === "Enter") { e.preventDefault(); applyFen($("fenBox").value); }
+    });
+    $("perftPreset").addEventListener("change", syncPerftDepth);
+    $("btnPerft").addEventListener("click", startPerft);
+
+    const saved = load();
+    if (saved) {
+      resetTo(saved.startFen, saved.moves, saved.human, saved.level, saved.flipped);
+      setFenMsg("Restored your last game.");
+    } else {
+      resetTo(Core.START_FEN, [], Core.WHITE, 2, false);
+    }
+  }
+
+  /* ---------------- test hook ---------------- */
+  window.PERFT = {
+    Core: Core,
+    LEVELS: LEVELS,
+    state: function () {
+      return {
+        fen: S.pos.fen(), side: S.pos.side, human: S.human, thinking: S.thinking, level: S.level,
+        flipped: S.flipped, moves: S.moves.slice(), sans: S.sans.slice(), result: S.result, sel: S.sel,
+        targets: S.targets.slice(), info: S.info, job: S.job, perftBusy: perftBusy, histLen: S.pos.histLen
+      };
+    },
+    dom: function () {
+      const mv = [];
+      const nodes = document.querySelectorAll("#moveList .mv");
+      for (let i = 0; i < nodes.length; i++) mv.push(nodes[i].textContent);
+      const rows = [];
+      const trs = document.querySelectorAll("#perftBody tr");
+      for (let i = 0; i < trs.length; i++) rows.push({ depth: trs[i].dataset.depth, expected: trs[i].dataset.expected, got: trs[i].dataset.got, verdict: trs[i].dataset.verdict });
+      const sel = document.querySelectorAll("#board .sq.sel").length;
+      const tg = document.querySelectorAll("#board .sq.target, #board .sq.cap").length;
+      return {
+        status: $("status").textContent, sub: $("statusSub").textContent,
+        evalText: $("evalText").textContent, evalWidth: $("evalFill").style.width,
+        roDepth: $("roDepth").textContent, roNodes: $("roNodes").textContent,
+        roNps: $("roNps").textContent, roTime: $("roTime").textContent, roPv: $("roPv").textContent,
+        moves: mv, squares: document.querySelectorAll("#board .sq").length,
+        pieces: document.querySelectorAll("#board .piece").length,
+        fenBox: $("fenBox").value, undoDisabled: $("btnUndo").disabled,
+        levelValue: $("selLevel").value, selected: sel, targets: tg,
+        lastMove: S.lastMove, promoHidden: $("promoBar").hasAttribute("hidden"),
+        perftRows: rows, perftStatus: $("perftStatus").textContent, fenMsg: $("fenMsg").textContent,
+        btnPerftDisabled: $("btnPerft").disabled
+      };
+    },
+    onSquare: onSquare, newGame: newGame, undo: undo, flip: toggleFlip,
+    setFen: applyFen, runPerft: startPerft, idle: function () { return !S.thinking && !perftBusy; },
+    selectPerft: function (preset, depth) {
+      $("perftPreset").value = preset;
+      syncPerftDepth();
+      if (depth) $("perftDepth").value = String(depth);
+    },
+    setLevel: function (n) { S.level = +n; save(); render(); }
+  };
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
+  else init();
+})();
+</script>
+</body>
+</html>
